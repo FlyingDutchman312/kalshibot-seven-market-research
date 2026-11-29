@@ -1,4 +1,4 @@
-const test=require('node:test'),assert=require('node:assert/strict');const {capture,summarize}=require('../shadow');
+const test=require('node:test'),assert=require('node:assert/strict');const {capture,summarize}=require('./shadow');
 const at='2026-11-26T07:03:00Z',open='2026-11-26T07:00:00Z',close='2026-11-26T07:15:00Z';
 const shadow=capture({p_yes:.7,baseline_p_yes:.8},3,{yes_ask:.6,no_ask:.4,worker_observation_quality:'PASS'},at,open,close);
 const row={ticker:'X',checkpoint:3,at,market_open_time:open,market_close_time:close,origin:'live_forward_pre_settlement',official_result_known_at_prediction:false,shadow};
