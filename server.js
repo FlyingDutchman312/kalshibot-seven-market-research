@@ -51,28 +51,15 @@ async function tickSymbol(s){
  }
 }
 const recovery=require('./settlement');
-async function auditTicker(s,ticker,close){
- const m=(await kalshi('/markets/'+encodeURIComponent(ticker))).market;
- if(!m)return;
- const now=new Date().toISOString(),r=resultOf(m),valid=recovery.validMarket(m,ticker,close,Date.now());
- const observed={result:r,status:m.status,settlement_ts:m.settlement_ts||null,source:'official_kalshi_market_endpoint',observed_at:now,valid};
- const prior=(await store.list('audit',s,15,ticker)).filter(x=>x.valid).sort((a,b)=>iso(b.at)-iso(a.at));
- const priorDistinct=prior.find(a=>a.result===r && (Date.now()-(iso(a.at)||0))>=30000);
- const mismatch=prior.some(a=>a.result && r && a.result!==r);
- const aid=`audit:${ticker}:${Math.floor(Date.now()/60000)}`;
- await store.put('audit',s,ticker,aid,{...observed,conflict:mismatch},now);
- if(valid&&priorDistinct&&!mismatch){const id=`outcome:${ticker}`;const old=await store.find('outcome',s,id);if(!old&&!mismatch){await store.put('outcome',s,ticker,id,{result:r,verified:true,verification:'two_separated_official_kalshi_reads_same_source',first_observation:priorDistinct.at,second_observation:now,settlement_ts:m.settlement_ts||null,source:'kalshi_official',is_independent_source:false},now);}}
- if(mismatch){const existing=await store.find('outcome',s,`outcome:${ticker}`);if(existing?.verified)await store.put('outcome',s,ticker,`outcome:${ticker}`,{...existing,verified:false,conflict:true},now);}
-}
-let sweepBusy=false,turn=0,cursor=0;const attempted=new Map(),freshness={};
+let sweepBusy=false,cursor=0;const attempted=new Map(),freshness={},turns=new Map();
 async function settlementSweep(){
  if(sweepBusy)return;sweepBusy=true;try{
   const inventories=new Map();for(const s of assets){try{
    const [f,o]=await Promise.all([store.list('forward',s,6000),store.list('outcome',s,6000)]);
-   const inv=recovery.inventory(f,o,Date.now());freshness[s]={...inv.summary,at:new Date().toISOString(),bounded:true};inventories.set(s,inv.missing);
+   const inv=recovery.inventory(f,o,Date.now(),SERIES[s]);freshness[s]={...inv.summary,at:new Date().toISOString(),bounded:true,inventory_limit:6000,possibly_truncated:f.length>=6000||o.length>=6000};inventories.set(s,inv.missing);
   }catch(e){errors[s+'_settlement']=escapeError(e);}}
   const visible=new Set([...inventories.values()].flat().map(x=>x.ticker));for(const t of attempted.keys())if(!visible.has(t))attempted.delete(t);
-  for(let i=0;i<7;i++){const s=assets[cursor++%assets.length];if(!inventories.has(s))continue;const x=recovery.choose(inventories.get(s),attempted,Date.now(),turn++);if(!x){errors[s+'_settlement']=null;continue;}attempted.set(x.ticker,Date.now());try{await auditTicker(s,x.ticker,x.close);errors[s+'_settlement']=null;}catch(e){errors[s+'_settlement']=escapeError(e);if(e.code==='RATE_LIMIT')break;}}
+  for(let i=0;i<7;i++){const s=assets[cursor++%assets.length];if(!inventories.has(s))continue;const turn=turns.get(s)||0;const x=recovery.choose(inventories.get(s),attempted,Date.now(),turn);if(!x){if(!inventories.get(s).length)errors[s+'_settlement']=null;continue;}turns.set(s,turn+1);attempted.set(x.ticker,Date.now());try{const result=await recovery.auditTicker({store,get:kalshi,symbol:s,ticker:x.ticker,close:x.close});freshness[s].lastAttemptResult=result;errors[s+'_settlement']=result==='conflict'?'Settlement conflict requires review':null;}catch(e){errors[s+'_settlement']=escapeError(e);if(e.code==='RATE_LIMIT')break;}}
  }finally{sweepBusy=false;}
 }
 let persistenceSnapshot=null;
