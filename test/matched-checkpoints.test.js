@@ -1,0 +1,11 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {matchedCheckpoints}=require('../matched-checkpoints');
+const open=Date.parse('2026-11-01T12:00:00Z'),close=open+900000,iso=x=>new Date(x).toISOString();
+const ticker='KXBTC15M-TEST';
+const rows=[3,5,7,9,11].map(checkpoint=>({ticker,checkpoint,at:iso(open+checkpoint*60000),market_open_time:iso(open),market_close_time:iso(close),origin:'live_forward_pre_settlement',official_result_known_at_prediction:false,p_yes:.8,baseline_p_yes:.5}));
+const outcome={ticker,verified:true,source:'kalshi_official',verification:'two_separated_official_kalshi_reads_same_source',result:'yes',close_time:iso(close),settlement_ts:iso(close+1000),first_observation:iso(close+2000),second_observation:iso(close+62000)};
+test('complete matched sample scores all five checkpoints',()=>{const r=matchedCheckpoints(rows,[outcome]);assert.equal(r.matched_markets,1);assert.ok(r.checkpoints.every(x=>x.n===1&&x.accuracy===1&&Math.abs(x.brier-.04)<1e-9));assert.equal(r.promotion_enabled,false)});
+test('missing or duplicate checkpoint excludes whole market',()=>{assert.equal(matchedCheckpoints(rows.slice(1),[outcome]).matched_markets,0);assert.equal(matchedCheckpoints([...rows,rows[0]],[outcome]).matched_markets,0)});
+test('legacy, conflicted or duplicate settlement excluded',()=>{for(const o of [{...outcome,verification:null},{...outcome,conflict:true},{...outcome,second_observation:outcome.first_observation}])assert.equal(matchedCheckpoints(rows,[o]).matched_markets,0);assert.equal(matchedCheckpoints(rows,[outcome,outcome]).matched_markets,0)});
+test('invalid probability and late or outcome-aware prediction excluded',()=>{for(const change of [{p_yes:1.2},{at:iso(close)},{official_result_known_at_prediction:true}])assert.equal(matchedCheckpoints([{...rows[0],...change},...rows.slice(1)],[outcome]).matched_markets,0)});
