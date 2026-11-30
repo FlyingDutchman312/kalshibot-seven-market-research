@@ -24,6 +24,7 @@ function evaluate(rows){
   if(!best||loss<best.loss-1e-12)best={weight:w,scale:s,loss};
  }
  const midpoint=metrics(test,r=>r.sh.probabilities.midpoint),original=metrics(test,r=>r.sh.probabilities.original),candidate=metrics(test,r=>predict(r,best.weight,best.scale));
- return {...meta,status:'DESCRIPTIVE_HOLDOUT_ONLY',parameters:{original_weight:best.weight,midpoint_weight:1-best.weight,scale:best.scale,training_brier:best.loss},midpoint,original,candidate,brier_advantage:midpoint.brier-candidate.brier};
+ const economics=require('./holdout-economics').compare(test,{original:r=>r.sh.probabilities.original,midpoint:r=>r.sh.probabilities.midpoint,candidate:r=>predict(r,best.weight,best.scale)});
+ return {...meta,economics,status:'DESCRIPTIVE_HOLDOUT_ONLY',parameters:{original_weight:best.weight,midpoint_weight:1-best.weight,scale:best.scale,training_brier:best.loss},midpoint,original,candidate,brier_advantage:midpoint.brier-candidate.brier};
 }
 module.exports={evaluate,predict};
