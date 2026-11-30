@@ -1,0 +1,11 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {evaluate,predict}=require('../market-calibration');
+const rows=()=>Array.from({length:200},(_,i)=>{const y=i%2,observed=i*900000;return {ticker:'T'+i,observed,close:observed+720000,verifiedAt:observed+780000,y,sh:{probabilities:{original:y?.8:.2,midpoint:y?.6:.4}}};});
+test('chronological fit uses training only and compares same holdout',()=>{const a=rows(),v=evaluate(a);assert.equal(v.status,'DESCRIPTIVE_HOLDOUT_ONLY');assert.equal(v.train_n,140);assert.equal(v.holdout_n,60);assert.equal(v.candidate.n,v.midpoint.n);assert.ok(v.brier_advantage>0);assert.equal(v.promotion_enabled,false);assert.equal(v.orders_enabled,false);const changed=a.map((r,i)=>i>=140?{...r,y:1-r.y}:r);assert.deepEqual(evaluate(changed).parameters,v.parameters);});
+test('purges labels verified after first holdout prediction',()=>{const a=rows();a[139].verifiedAt=a[140].observed;const v=evaluate(a);assert.equal(v.purged,1);assert.equal(v.train_n,139);});
+test('insufficient sample does not fit a candidate',()=>{const v=evaluate(rows().slice(0,100));assert.equal(v.status,'INSUFFICIENT_SAMPLE');assert.equal(v.candidate,null);});
+test('duplicates excluded entirely and invalid probabilities rejected',()=>{const a=rows();a.push({...a[0]});a[1].sh.probabilities.original=NaN;assert.equal(evaluate(a).eligible,198);});
+test('input order cannot alter fit',()=>{const a=rows();assert.deepEqual(evaluate(a),evaluate([...a].reverse()));});
+test('probability clipping and midpoint tie preference',()=>{const a=rows().map(r=>({...r,sh:{probabilities:{original:.5,midpoint:.5}}}));assert.equal(evaluate(a).parameters.original_weight,0);assert.equal(evaluate(a).parameters.scale,1);assert.equal(predict({sh:{probabilities:{original:1,midpoint:1}}},1,1.25),1);});
+test('calibration bins include boundary values exactly once',()=>{const a=rows().map((r,i)=>({...r,sh:{probabilities:{original:(i%6)/5,midpoint:(i%6)/5}}}));const v=evaluate(a);assert.equal(v.midpoint.calibration.reduce((s,b)=>s+b.n,0),v.holdout_n);});
