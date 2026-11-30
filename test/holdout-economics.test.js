@@ -1,0 +1,12 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {compare,cost}=require('../holdout-economics');
+const row=(y,yes=.6,no=.41,quality='PASS')=>({y,sh:{yes_ask:yes,no_ask:no,quality}});
+const models={original:()=>.9,midpoint:()=>.6,candidate:()=>.8};
+test('one-contract fee-inclusive win and loss and fixed-cohort stress',()=>{const a=compare([row(1),row(0)],models).models[0];assert.equal(a.eligible,2);assert.deepEqual(a.stress.map(x=>x.selected_n),[2,2,2,2]);assert.equal(a.stress[0].full_cohort_net_usd,-.24);assert.equal(a.stress[3].full_cohort_net_usd,-.30);});
+test('reject bad quote quality, invalid asks and nonfinite model probabilities for all models',()=>{const a=compare([row(1),row(1,.6,.41,'UNKNOWN'),row(1,0),row(1,.6,NaN)],models);assert.equal(a.common_quote_n,1);assert.equal(a.excluded_quote_n,3);assert.equal(compare([row(1)],{...models,candidate:()=>NaN}).common_quote_n,0);});
+test('zero positive edge never selects a contract',()=>{const a=compare([row(1)],models).models[1];assert.equal(a.eligible,0);assert.equal(a.stress[0].full_cohort_net_usd,null);});
+test('NO contract uses NO ask and correct settlement payout',()=>{const a=compare([row(0,.8,.21)],{no:()=>.1}).models[0];assert.equal(a.stress[0].wins,1);assert.equal(a.stress[0].full_cohort_net_usd,.77);});
+test('unpriceable stress does not silently report full cohort return',()=>{const a=compare([row(1,.98,.03)],{candidate:()=>1}).models[0];assert.equal(a.eligible,1);assert.equal(a.stress[2].unavailable_n,1);assert.equal(a.stress[2].full_cohort_net_usd,null);assert.equal(a.stress[2].return_on_cost,null);});
+test('cost rounds conservatively and rejects out-of-bounds price',()=>{assert.deepEqual(cost(.6,1),{price:.61,fee:.02,total:.63});assert.equal(cost(.99,1),null);});
+test('analysis is research only',()=>{const a=compare([row(1)],models);assert.equal(a.orders_enabled,false);assert.equal(a.actual_fills,false);assert.equal(a.promotion_enabled,false);});
