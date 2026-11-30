@@ -1,0 +1,11 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {review}=require('../adaptive-research');
+const names=['original','midpoint','recalibration_candidate','market_blend','checkpoint_blend'];
+const report=(n=150)=>({symbol:'BTC',research_only:true,orders_enabled:false,promotion_enabled:false,possibly_truncated:false,checkpoints:[3,5,7,9,11].map(minute=>({minute,models:names.map((model,i)=>({model,n,brier:.15+i*.01,accuracy:.7}))}))});
+test('rejects missing or truncated input',()=>{assert.equal(review(null).status,'INPUT_UNVERIFIED');assert.equal(review({...report(),possibly_truncated:true}).status,'INPUT_UNVERIFIED');assert.equal(review({...report(),orders_enabled:true}).status,'INPUT_UNVERIFIED')});
+test('small samples are not ranked',()=>{const x=review(report(89));assert.ok(x.checkpoints.every(r=>r.status==='INSUFFICIENT_DESCRIPTIVE_SAMPLE'&&!('descriptive_best' in r)))});
+test('rejects duplicate and unequal samples',()=>{const x=report();x.checkpoints[0].models.push(x.checkpoints[0].models[0]);x.checkpoints[1].models[0].n--;assert.equal(review(x).checkpoints[0].status,'INPUT_UNVERIFIED');assert.equal(review(x).checkpoints[1].status,'INPUT_UNVERIFIED')});
+test('descriptive best is not a promoted model',()=>{const x=review(report());assert.equal(x.checkpoints[0].descriptive_best,'original');assert.equal(x.checkpoints[0].status,'INSUFFICIENT_HOLDOUT_EVIDENCE');assert.equal(x.promotion_enabled,false);assert.equal(x.orders_enabled,false)});
+test('valid chronological holdout remains descriptive',()=>{const x=report(200);x.market_calibration={checkpoints:[{minute:3,status:'DESCRIPTIVE_HOLDOUT_ONLY',research_only:true,orders_enabled:false,promotion_enabled:false,train_n:139,holdout_n:60,candidate:{n:60,brier:.14},midpoint:{n:60,brier:.15}}]};const z=review(x).checkpoints[0];assert.equal(z.status,'DESCRIPTIVE_HOLDOUT_ONLY');assert.ok(Math.abs(z.holdout_advantage-.01)<1e-9);assert.equal(review(x).promotion_enabled,false)});
+test('invalid holdout is not ranked',()=>{const x=report(200);x.market_calibration={checkpoints:[{minute:3,status:'DESCRIPTIVE_HOLDOUT_ONLY',research_only:true,orders_enabled:false,promotion_enabled:false,train_n:99,holdout_n:60,candidate:{n:60,brier:.14},midpoint:{n:60,brier:.15}}]};assert.equal(review(x).checkpoints[0].holdout_advantage,null)});
