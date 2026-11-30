@@ -96,7 +96,7 @@ async function independentDataset(s){
  const old=independentCache.get(s);
  if(old&&(old.pending||Date.now()-old.at<300000))return old.promise;
  const entry={pending:true,at:0};
- entry.promise=(async()=>{const {predictions,outcomes,metadata}=await require('./bounded-scorecards').loadScorecard(store,s);const value={...independent.build({symbol:s,series:SERIES[s],predictions,outcomes,now:Date.parse(metadata.cutoff)}),possibly_truncated:metadata.possibly_truncated,read_metadata:metadata};entry.pending=false;entry.at=Date.now();return value;})().catch(e=>{independentCache.delete(s);throw e;});
+ entry.promise=(async()=>{const {predictions,outcomes,metadata}=await require('./bounded-scorecards').loadScorecard(store,s);const value={...independent.build({symbol:s,series:SERIES[s],predictions,outcomes,now:Date.parse(metadata.cutoff)}),possibly_truncated:metadata.possibly_truncated,read_metadata:metadata};value.adaptive_research=require('./adaptive-research').review(value);entry.pending=false;entry.at=Date.now();return value;})().catch(e=>{independentCache.delete(s);throw e;});
  independentCache.set(s,entry);return entry.promise;
 }
 const staticRoot=path.join(__dirname,'public');
