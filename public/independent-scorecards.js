@@ -8,9 +8,7 @@ function render(){const models=data?.checkpoints?.find(x=>x.minute===Number(el('
 
 function renderCalibration(){
  const c=data?.market_calibration?.checkpoints?.find(x=>x.minute===Number(el('minute').value));
- const money=v=>v==null?'—':'const token=++epoch,s=el('asset').value;data=null;render();el('status').textContent='Loading '+s+'…';try{const r=await fetch('/api/independent-scorecards?symbol='+encodeURIComponent(s),{headers:{'x-viewer-passphrase':pass},cache:'no-store'});if(!r.ok)throw Error('Research access unavailable ('+r.status+')');const d=await r.json();if(token!==epoch)return;data=d;const c=d.counts;el('status').textContent=s+' · '+c.matched+' matched checkpoint records · '+c.unmatched+' unmatched · '+c.invalid+' invalid · '+c.duplicate+' duplicate groups · '+c.legacy+' missing/incompatible frozen model · '+new Date(d.as_of).toLocaleString()+(d.possibly_truncated?' · Inventory capped':'');render();}catch(e){if(token===epoch)el('status').textContent=e.message;}}
-el('load').addEventListener('click',()=>{pass=el('pass').value;el('pass').value='';load();});el('asset').addEventListener('change',load);el('minute').addEventListener('change',render);el('dimension').addEventListener('change',render);
-+Number(v).toFixed(2);
+ const money=v=>v==null?'—':String.fromCharCode(36)+Number(v).toFixed(2);
  el('calStatus').textContent=!data?'Unlock to load calibration.':!c?'Calibration report unavailable in this response.':c.status==='INSUFFICIENT_SAMPLE'?'Insufficient verified training or holdout markets.':'Descriptive holdout only — no promotion.';
  el('calTrain').textContent=c?.train_n??'—';el('calHoldout').textContent=c?.holdout_n??'—';
  el('calWeight').textContent=pct(c?.parameters?.original_weight);el('calAdvantage').textContent=num(c?.brier_advantage);
