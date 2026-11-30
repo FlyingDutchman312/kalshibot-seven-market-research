@@ -89,17 +89,30 @@ async function cachedDataset(s){
  const old=researchCache.get(s);if(old && (old.pending || Date.now()-old.at<300000))return old.promise;
  const entry={pending:true,at:0};entry.promise=dataset(s).then(value=>{entry.pending=false;entry.at=Date.now();return {...value,research_generated_at:new Date(entry.at).toISOString()};}).catch(e=>{researchCache.delete(s);throw e;});researchCache.set(s,entry);return entry.promise;
 }
+const independent=require('./independent-scorecards');
+const independentCache=new Map();
+async function independentDataset(s){
+ const old=independentCache.get(s);
+ if(old&&(old.pending||Date.now()-old.at<300000))return old.promise;
+ const entry={pending:true,at:0};
+ entry.promise=(async()=>{const [predictions,outcomes]=await Promise.all([store.list('forward',s,6000),store.list('outcome',s,6000)]);const value=independent.build({symbol:s,series:SERIES[s],predictions,outcomes});entry.pending=false;entry.at=Date.now();return value;})().catch(e=>{independentCache.delete(s);throw e;});
+ independentCache.set(s,entry);return entry.promise;
+}
 const staticRoot=path.join(__dirname,'public');
 const server=http.createServer(async(req,res)=>{
  let u;try{u=new URL(req.url,'http://localhost');}catch{return send(res,400,{error:'Invalid URL'});}
  if(req.method!=='GET')return send(res,405,{error:'Only GET is supported. No order-writing routes exist.'});
  const route=u.pathname;
- if(route==='/api/health'){const persistence=persistenceSnapshot||{ok:false,mode:store.mode};return send(res,200,{status:persistence.ok&&lastPoll?'running':'starting_or_degraded',version:"2.4.2",promotion_enabled:false,public_reads:publicReader.status(),settlement_freshness:freshness,bandwidth_mode:"low-v1",research_cache_seconds:300,settlement_sweep_seconds:300,research_only:true,live_trading_enabled:false,demo_trading_enabled:false,orders_enabled:false,assets,series:SERIES,persistence,last_poll:lastPoll,cycles,poll_running:working,errors,account_key_configured:!!(process.env.KALSHI_API_KEY_ID&&process.env.KALSHI_PRIVATE_KEY_PEM),viewer_auth_enabled:!!process.env.VIEWER_PASSPHRASE});}
+ if(route==='/api/health'){const persistence=persistenceSnapshot||{ok:false,mode:store.mode};return send(res,200,{status:persistence.ok&&lastPoll?'running':'starting_or_degraded',version:"2.4.3",promotion_enabled:false,public_reads:publicReader.status(),settlement_freshness:freshness,bandwidth_mode:"low-v1",research_cache_seconds:300,settlement_sweep_seconds:300,research_only:true,live_trading_enabled:false,demo_trading_enabled:false,orders_enabled:false,assets,series:SERIES,persistence,last_poll:lastPoll,cycles,poll_running:working,errors,account_key_configured:!!(process.env.KALSHI_API_KEY_ID&&process.env.KALSHI_PRIVATE_KEY_PEM),viewer_auth_enabled:!!process.env.VIEWER_PASSPHRASE});}
  if(route==='/api/overview')return send(res,200,{markets:assets.map(miniMarket),as_of:new Date().toISOString(),research_only:true});
  if(route==='/api/market'){const s=(u.searchParams.get('symbol')||'').toUpperCase();return assets.includes(s)?send(res,200,miniMarket(s)):send(res,400,{error:'Unknown symbol'});}
  if(route.startsWith('/api/')){
    const pass=req.headers['x-viewer-passphrase'];if(!authorized(pass,process.env.VIEWER_PASSPHRASE))return send(res,401,{error:'Viewer passphrase required. Set VIEWER_PASSPHRASE on the server and unlock dashboard.'});
    if(route==='/api/account'){try{return send(res,200,await account())}catch(e){return send(res,502,{connected:false,error:escapeError(e),orders_enabled:false});}}
+   if(route==='/api/independent-scorecards'){
+     const s=(u.searchParams.get('symbol')||'').toUpperCase();if(!assets.includes(s))return send(res,400,{error:'Unknown symbol'});
+     try{return send(res,200,await independentDataset(s));}catch(e){return send(res,503,{error:'Independent scorecard unavailable'});}
+   }
    if(route==='/api/research'||route==='/api/backtest'){
      const s=(u.searchParams.get('symbol')||'').toUpperCase();if(!assets.includes(s))return send(res,400,{error:'Unknown symbol'});
      try{if(route==='/api/research')return send(res,200,await cachedDataset(s));
