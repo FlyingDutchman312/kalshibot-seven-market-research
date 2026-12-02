@@ -52,15 +52,16 @@ async function tickSymbol(s){
  }
 }
 const recovery=require('./settlement');
+const reconcileLegacy=process.env.MC_LEGACY_RECONCILIATION_ENABLED==='true';
 let sweepBusy=false,cursor=0;const attempted=new Map(),freshness={},turns=new Map();
 async function settlementSweep(){
  if(sweepBusy)return;sweepBusy=true;try{
   const inventories=new Map();for(const s of assets){try{
    const [f,o]=await Promise.all([store.list('forward',s,6000),store.list('outcome',s,6000)]);
-   const inv=recovery.inventory(f,o,Date.now(),SERIES[s]);freshness[s]={...inv.summary,at:new Date().toISOString(),bounded:true,inventory_limit:6000,possibly_truncated:f.length>=6000||o.length>=6000};inventories.set(s,inv.missing);
+   const inv=recovery.inventory(f,o,Date.now(),SERIES[s]);freshness[s]={...inv.summary,at:new Date().toISOString(),bounded:true,inventory_limit:6000,possibly_truncated:f.length>=6000||o.length>=6000};freshness[s].legacy_reconciliation_enabled=reconcileLegacy;inventories.set(s,{missing:inv.missing,legacy:reconcileLegacy?inv.legacy:[]});
   }catch(e){errors[s+'_settlement']=escapeError(e);}}
-  const visible=new Set([...inventories.values()].flat().map(x=>x.ticker));for(const t of attempted.keys())if(!visible.has(t))attempted.delete(t);
-  for(let i=0;i<7;i++){const s=assets[cursor++%assets.length];if(!inventories.has(s))continue;const turn=turns.get(s)||0;const x=recovery.choose(inventories.get(s),attempted,Date.now(),turn);if(!x){if(!inventories.get(s).length)errors[s+'_settlement']=null;continue;}turns.set(s,turn+1);attempted.set(x.ticker,Date.now());try{const result=await recovery.auditTicker({store,get:kalshi,symbol:s,ticker:x.ticker,close:x.close});freshness[s].lastAttemptResult=result;errors[s+'_settlement']=result==='conflict'?'Settlement conflict requires review':null;}catch(e){errors[s+'_settlement']=escapeError(e);if(e.code==='RATE_LIMIT')break;}}
+  const visible=new Set([...inventories.values()].flatMap(x=>[...x.missing,...x.legacy]).map(x=>x.ticker));for(const t of attempted.keys())if(!visible.has(t))attempted.delete(t);
+  for(let i=0;i<7;i++){const s=assets[cursor++%assets.length];if(!inventories.has(s))continue;const turn=turns.get(s)||0;const lanes=inventories.get(s),historicalFirst=turn%3===2;const primary=historicalFirst?lanes.legacy:lanes.missing,secondary=historicalFirst?lanes.missing:lanes.legacy;const x=recovery.choose(primary,attempted,Date.now(),turn)||recovery.choose(secondary,attempted,Date.now(),turn);if(!x){if(!lanes.missing.length&&!lanes.legacy.length)errors[s+'_settlement']=null;continue;}turns.set(s,turn+1);attempted.set(x.ticker,Date.now());try{const result=await recovery.auditTicker({store,get:kalshi,symbol:s,ticker:x.ticker,close:x.close,reconcileLegacy});freshness[s].lastAttemptResult=result;errors[s+'_settlement']=result==='conflict'?'Settlement conflict requires review':null;}catch(e){errors[s+'_settlement']=escapeError(e);if(e.code==='RATE_LIMIT')break;}}
  }finally{sweepBusy=false;}
 }
 let persistenceSnapshot=null;
