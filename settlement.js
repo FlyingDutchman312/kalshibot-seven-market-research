@@ -27,7 +27,7 @@ async function auditTicker({store,get,symbol,ticker,close,now=Date.now,reconcile
  if(legacy&&!reconcileLegacy)return 'legacy_reconciliation_disabled';
  const audits=await store.list('audit',symbol,100,ticker);
  const prior=audits.filter(a=>priorEvidence(a,ticker,close,checked));
- const mismatch=audits.some(a=>a.valid===true&&(a.conflict===true||(['yes','no'].includes(a.result)&&a.result!==m.result)))||!!(old&&old.result!==m.result)||!!(legacy&&old.settlement_ts!==m.settlement_ts);
+ const mismatch=audits.some(a=>a.valid===true&&(a.conflict===true||(['yes','no'].includes(a.result)&&a.result!==m.result)))||!!(old&&old.result!==m.result)||!!(legacy&&(old.settlement_ts!==m.settlement_ts||audits.some(a=>a.valid===true&&a.source==='official_kalshi_market_endpoint'&&((a.close_time!=null&&time(a.close_time)!==close)||(a.settlement_ts!=null&&a.settlement_ts!==old.settlement_ts)))));
  await store.put('audit',symbol,ticker,'audit:'+ticker+':'+Math.floor(checked/60000),{result:m.result,status:m.status,settlement_ts:m.settlement_ts,close_time:m.close_time,source:'official_kalshi_market_endpoint',observed_at:at,valid:true,conflict:mismatch},at);
  if(mismatch){if(old?.verified&&!legacy)await store.put('outcome',symbol,ticker,'outcome:'+ticker,{...old,verified:false,conflict:true},at);return 'conflict';}
  if(old&&!legacy)return strictOutcome(old,close,checked)?'verified':'conflict';
