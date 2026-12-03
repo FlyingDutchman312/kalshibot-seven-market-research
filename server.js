@@ -53,19 +53,28 @@ async function tickSymbol(s){
 }
 const recovery=require('./settlement');
 const reconcileLegacy=process.env.MC_LEGACY_RECONCILIATION_ENABLED==='true';
-let sweepBusy=false,cursor=0;const attempted=new Map(),freshness={},turns=new Map(),legacySecondRead=new Map();
+const scheduler=require('./settlement-scheduler');
+let sweepBusy=false,cursor=0;const attempted=new Map(),freshness={},secondReads=new Set();
+const sweepStats={cycles:0,attempts:0,recent:0,historical:0,rateLimited:0,inventoryErrors:0,lastCompletedAt:null};
 async function settlementSweep(){
  if(sweepBusy)return;sweepBusy=true;try{
   const inventories=new Map();for(const s of assets){try{
    const [f,o]=await Promise.all([store.list('forward',s,6000),store.list('outcome',s,6000)]);
-   const inv=recovery.inventory(f,o,Date.now(),SERIES[s]);freshness[s]={...inv.summary,at:new Date().toISOString(),bounded:true,inventory_limit:6000,possibly_truncated:f.length>=6000||o.length>=6000};freshness[s].legacy_reconciliation_enabled=reconcileLegacy;inventories.set(s,{missing:inv.missing,legacy:reconcileLegacy?inv.legacy:[]});
-  }catch(e){errors[s+'_settlement']=escapeError(e);}}
-  const visible=new Set([...inventories.values()].flatMap(x=>[...x.missing,...x.legacy]).map(x=>x.ticker));for(const t of attempted.keys())if(!visible.has(t))attempted.delete(t);
-  for(let i=0;i<7;i++){const s=assets[cursor++%assets.length];if(!inventories.has(s))continue;const turn=turns.get(s)||0;const lanes=inventories.get(s),historicalFirst=turn%3===2;const primary=historicalFirst?lanes.legacy:lanes.missing,secondary=historicalFirst?lanes.missing:lanes.legacy;const chooseLane=lane=>{const second=lane===lanes.legacy&&lane.find(x=>x.ticker===legacySecondRead.get(s)&&Date.now()-(attempted.get(x.ticker)||0)>=60000);return second||recovery.choose(lane,attempted,Date.now(),turn);};const x=chooseLane(primary)||chooseLane(secondary);if(!x){if(!lanes.missing.length&&!lanes.legacy.length)errors[s+'_settlement']=null;continue;}const isLegacy=lanes.legacy.some(y=>y.ticker===x.ticker),wasSecond=legacySecondRead.get(s)===x.ticker;if(wasSecond)legacySecondRead.delete(s);turns.set(s,turn+1);attempted.set(x.ticker,Date.now());try{const result=await recovery.auditTicker({store,get:kalshi,symbol:s,ticker:x.ticker,close:x.close,reconcileLegacy});if(isLegacy&&!wasSecond&&result==='awaiting_second_read')legacySecondRead.set(s,x.ticker);freshness[s].lastAttemptResult=result;errors[s+'_settlement']=result==='conflict'?'Settlement conflict requires review':result==='reconciliation_compare_failed'?'Legacy reconciliation compare-and-swap failed; retry requires review':null;}catch(e){errors[s+'_settlement']=escapeError(e);if(e.code==='RATE_LIMIT')break;}}
+   const inv=recovery.inventory(f,o,Date.now(),SERIES[s]);freshness[s]={...inv.summary,at:new Date().toISOString(),bounded:true,inventory_limit:6000,possibly_truncated:f.length>=6000||o.length>=6000,legacy_reconciliation_enabled:reconcileLegacy};inventories.set(s,{missing:inv.missing,legacy:reconcileLegacy?inv.legacy:[]});
+  }catch(e){sweepStats.inventoryErrors++;errors[s+'_settlement']=escapeError(e);}}
+  // Failed inventory reads must not discard pending evidence for that asset.
+  for(const [s,lanes] of inventories){const visible=new Set([...lanes.missing,...lanes.legacy].map(x=>x.ticker));for(const t of attempted.keys())if(t.startsWith(SERIES[s]+'-')&&!visible.has(t)){attempted.delete(t);secondReads.delete(t);}}
+  for(let i=0;i<assets.length;i++){const s=assets[cursor++%assets.length];if(!inventories.has(s))continue;const lanes=inventories.get(s),selection=scheduler.select(lanes,attempted,secondReads,Date.now());freshness[s].historical_paused=selection.historicalPaused;const x=selection.item;
+   if(!x){if(!lanes.missing.length&&!lanes.legacy.length)errors[s+'_settlement']=null;continue;}
+   attempted.set(x.ticker,Date.now());sweepStats.attempts++;sweepStats[selection.lane]++;freshness[s].lastAttemptLane=selection.lane;
+   try{const result=await recovery.auditTicker({store,get:kalshi,symbol:s,ticker:x.ticker,close:x.close,reconcileLegacy});scheduler.note(secondReads,x.ticker,result);freshness[s].lastAttemptResult=result;errors[s+'_settlement']=result==='conflict'?'Settlement conflict requires review':result==='reconciliation_compare_failed'?'Legacy reconciliation compare-and-swap failed; retry requires review':null;}catch(e){errors[s+'_settlement']=escapeError(e);if(e.code==='RATE_LIMIT'){sweepStats.rateLimited++;break;}}
+  }
+  sweepStats.cycles++;sweepStats.lastCompletedAt=new Date().toISOString();
  }finally{sweepBusy=false;}
 }
+
 let persistenceSnapshot=null;
-async function poll(){if(working)return;working=true;try{persistenceSnapshot=await store.health();await Promise.all(assets.map(async s=>{try{await tickSymbol(s);}catch(e){errors[s]=escapeError(e);console.warn('POLL_ERROR',s,escapeError(e));}}));lastPoll=new Date().toISOString();cycles++;}catch(e){persistenceSnapshot={ok:false,error:escapeError(e)};errors.storage=escapeError(e);console.error('PERSISTENCE_ERROR',escapeError(e));}finally{working=false;}}
+async function poll(){if(working)return;working=true;try{persistenceSnapshot=await store.health();errors.storage=null;await Promise.all(assets.map(async s=>{try{await tickSymbol(s);}catch(e){errors[s]=escapeError(e);console.warn('POLL_ERROR',s,escapeError(e));}}));lastPoll=new Date().toISOString();cycles++;}catch(e){persistenceSnapshot={ok:false,error:escapeError(e)};errors.storage=escapeError(e);console.error('PERSISTENCE_ERROR',escapeError(e));}finally{working=false;}}
 function rowsSample(rows,limit=100){return rows.slice(0,limit);}
 async function dataset(symbol){const [predictions,outcomes,audits,quotes,paperRows]=await Promise.all([store.list('forward',symbol,1000),store.list('outcome',symbol,1000),store.list('audit',symbol,1600),store.list('quote',symbol,1000),store.list('paper',symbol,2500)]);
  const ps=predictions.filter(p=>p.origin==='live_forward_pre_settlement');const official=outcomes.filter(o=>o.verified);
@@ -105,7 +114,7 @@ const server=http.createServer(async(req,res)=>{
  let u;try{u=new URL(req.url,'http://localhost');}catch{return send(res,400,{error:'Invalid URL'});}
  if(req.method!=='GET')return send(res,405,{error:'Only GET is supported. No order-writing routes exist.'});
  const route=u.pathname;
- if(route==='/api/health'){const persistence=persistenceSnapshot||{ok:false,mode:store.mode};return send(res,200,{status:persistence.ok&&lastPoll?'running':'starting_or_degraded',version:"2.4.7",promotion_enabled:false,public_reads:publicReader.status(),settlement_freshness:freshness,bandwidth_mode:"low-v1",research_cache_seconds:300,settlement_sweep_seconds:300,research_only:true,live_trading_enabled:false,demo_trading_enabled:false,orders_enabled:false,assets,series:SERIES,persistence,last_poll:lastPoll,cycles,poll_running:working,errors,account_key_configured:!!(process.env.KALSHI_API_KEY_ID&&process.env.KALSHI_PRIVATE_KEY_PEM),viewer_auth_enabled:!!process.env.VIEWER_PASSPHRASE});}
+ if(route==='/api/health'){const persistence=persistenceSnapshot||{ok:false,mode:store.mode};return send(res,200,{status:persistence.ok&&lastPoll?'running':'starting_or_degraded',version:"2.4.8",promotion_enabled:false,public_reads:publicReader.status(),settlement_freshness:freshness,settlement_scheduler:{...sweepStats,pendingSecondReads:secondReads.size,busy:sweepBusy},bandwidth_mode:"low-v1",research_cache_seconds:300,settlement_sweep_seconds:300,research_only:true,live_trading_enabled:false,demo_trading_enabled:false,orders_enabled:false,assets,series:SERIES,persistence,last_poll:lastPoll,cycles,poll_running:working,errors,account_key_configured:!!(process.env.KALSHI_API_KEY_ID&&process.env.KALSHI_PRIVATE_KEY_PEM),viewer_auth_enabled:!!process.env.VIEWER_PASSPHRASE});}
  if(route==='/api/overview')return send(res,200,{markets:assets.map(miniMarket),as_of:new Date().toISOString(),research_only:true});
  if(route==='/api/market'){const s=(u.searchParams.get('symbol')||'').toUpperCase();return assets.includes(s)?send(res,200,miniMarket(s)):send(res,400,{error:'Unknown symbol'});}
  if(route.startsWith('/api/')){
