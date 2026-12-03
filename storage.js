@@ -2,7 +2,33 @@
 const path=require('node:path');const fs=require('node:fs');
 class Store {
  constructor(){this.url=(process.env.SUPABASE_URL||'').replace(/\/$/,'');this.key=process.env.SUPABASE_SERVICE_ROLE_KEY||process.env.SUPABASE_SECRET_KEY||'';this.remote=!!(this.url&&this.key);this.mode=this.remote?'supabase':'sqlite_local';if(!this.remote){const {DatabaseSync}=require('node:sqlite');const file=process.env.SQLITE_PATH||path.join(process.cwd(),'data','research.sqlite');fs.mkdirSync(path.dirname(file),{recursive:true});this.db=new DatabaseSync(file);this.db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS mc_records(id TEXT PRIMARY KEY, kind TEXT NOT NULL, symbol TEXT NOT NULL, ticker TEXT NOT NULL, at TEXT NOT NULL, payload TEXT NOT NULL); CREATE INDEX IF NOT EXISTS mc_idx ON mc_records(kind,symbol,at DESC);CREATE INDEX IF NOT EXISTS mc_ticker ON mc_records(ticker,kind);');this.file=file;}}
- async request(method,qs,body,insertOnly=false){const u=this.url+'/rest/v1/mc_records'+(qs?'?'+qs:'');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);try{const r=await fetch(u,{method,signal:controller.signal,headers:{apikey:this.key,...(this.key.startsWith('sb_secret_')?{}:{Authorization:'Bearer '+this.key}),'Content-Type':'application/json',Prefer:insertOnly?'resolution=ignore-duplicates,return=representation':'resolution=merge-duplicates,return=representation'},body:body?JSON.stringify(body):undefined});const txt=await r.text();if(!r.ok)throw new Error(`Supabase ${r.status}: ${txt.slice(0,400)}`);return txt?JSON.parse(txt):[];}finally{clearTimeout(timer);}}
+ async request(method,qs,body,insertOnly=false){
+  const u=this.url+'/rest/v1/mc_records'+(qs?'?'+qs:'');
+  // Only read-only requests may retry. Never blindly replay an ambiguous write,
+  // especially an outcome compare-and-swap, after a timeout.
+  const maxAttempts=method==='GET'?2:1;
+  this.requestStats??={requests:0,readRetries:0,timeouts:0,failures:0,lastFailure:null,lastSuccessAt:null};
+  for(let attempt=0;attempt<maxAttempts;attempt++){
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);this.requestStats.requests++;
+   let retry=false;
+   try{
+    const r=await fetch(u,{method,signal:controller.signal,headers:{apikey:this.key,...(this.key.startsWith('sb_secret_')?{}:{Authorization:'Bearer '+this.key}),'Content-Type':'application/json',Prefer:insertOnly?'resolution=ignore-duplicates,return=representation':'resolution=merge-duplicates,return=representation'},body:body?JSON.stringify(body):undefined});
+    const txt=await r.text();
+    if(!r.ok)throw Object.assign(new Error('Supabase '+r.status),{status:r.status});
+    const data=txt?JSON.parse(txt):[];this.requestStats.lastSuccessAt=new Date().toISOString();return data;
+   }catch(e){
+    const timedOut=controller.signal.aborted||e.name==='AbortError'||e.name==='TimeoutError';if(timedOut)this.requestStats.timeouts++;
+    this.requestStats.failures++;const category=timedOut?'timeout':Number.isInteger(e.status)?'http_'+e.status:e instanceof TypeError?'network':'other';
+    this.requestStats.lastFailure={method,category,at:new Date().toISOString()};
+    retry=attempt+1<maxAttempts&&(timedOut||e instanceof TypeError||[502,503,504].includes(e.status));
+    if(!retry)throw Object.assign(Error('Supabase '+method+' '+category),{code:timedOut?'DB_TIMEOUT':'DB_REQUEST_FAILED',status:e.status});
+    this.requestStats.readRetries++;
+   }finally{clearTimeout(timer);}
+   if(retry)await new Promise(resolve=>setTimeout(resolve,250));
+  }
+ }
+ diagnostics(){return this.requestStats?{...this.requestStats}:null;}
+
  async put(kind,symbol,ticker,id,payload,at=new Date().toISOString()){const row={id,kind,symbol,ticker,at,payload};if(this.remote)return this.request('POST','on_conflict=id',[row]);this.db.prepare('INSERT INTO mc_records(id,kind,symbol,ticker,at,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,at=excluded.at').run(id,kind,symbol,ticker,at,JSON.stringify(payload));return row;}
  async insertOutcome(symbol,ticker,payload,at){const id='outcome:'+ticker,row={id,kind:'outcome',symbol,ticker,at,payload};if(this.remote)return this.request('POST','on_conflict=id',[row],true);this.db.prepare('INSERT INTO mc_records(id,kind,symbol,ticker,at,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING').run(id,'outcome',symbol,ticker,at,JSON.stringify(payload));}
  async reconcileOutcome(symbol,ticker,expected,body,at){
