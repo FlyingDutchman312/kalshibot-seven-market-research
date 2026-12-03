@@ -1,0 +1,15 @@
+'use strict';
+const test=require('node:test'),a=require('node:assert/strict');
+const {select,note,RETRY_MS,OVERDUE_MS}=require('../settlement-scheduler');
+const now=1800000000000,recent={ticker:'recent',close:now-120000},legacy={ticker:'legacy',close:now-86400000},overdue={ticker:'overdue',close:now-OVERDUE_MS-1};
+const run=(missing,attempted=new Map(),secondReads=new Set(),old=[legacy])=>select({missing,legacy:old},attempted,secondReads,now,{fairRecovery:true});
+test('eligible recent always precedes historical',()=>{a.equal(run([recent]).item,recent);});
+test('historical work allowed in non-overdue retry gap',()=>{const x=run([recent],new Map([[recent.ticker,now-1]]));a.equal(x.item,legacy);a.equal(x.reason,'recent_retry_wait');});
+test('overdue recent retry gap blocks historical',()=>{const x=run([overdue],new Map([[overdue.ticker,now-1]]));a.equal(x.item,null);a.equal(x.reason,'recent_overdue');});
+test('pending recent second read blocks historical during retry',()=>{const x=run([recent],new Map([[recent.ticker,now-1]]),new Set([recent.ticker]));a.equal(x.item,null);a.equal(x.reason,'recent_second_read_wait');});
+test('recent retry boundary exact',()=>{a.equal(run([recent],new Map([[recent.ticker,now-RETRY_MS]])).item,recent);});
+test('historical retry limit respected',()=>{a.equal(run([],new Map([[legacy.ticker,now-1]])).item,null);});
+test('overdue eligible work precedes newer work',()=>{a.equal(run([recent,overdue]).item,overdue);});
+test('pending historical second read prioritized among eligible historical items',()=>{const old={ticker:'older',close:legacy.close-900000};a.equal(run([],new Map(),new Set([legacy.ticker]),[old,legacy]).item,legacy);});
+test('second-read markers retained on pending and cleared only after terminal result',()=>{const m=new Set();note(m,recent.ticker,'awaiting_second_read');note(m,recent.ticker,'pending');a.ok(m.has(recent.ticker));note(m,recent.ticker,'verified');a.ok(!m.has(recent.ticker));});
+test('legacy policy remains unchanged when feature disabled',()=>{const x=select({missing:[recent],legacy:[legacy]},new Map([[recent.ticker,now-1]]),new Set(),now);a.equal(x.item,null);a.equal(x.historicalPaused,true);});
