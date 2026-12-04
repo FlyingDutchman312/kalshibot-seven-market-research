@@ -1,5 +1,5 @@
 'use strict';
-const ID='recovery:v250', KIND='recovery_progress', SYMBOL='SYSTEM';
+const ID='recovery:v250', KIND='worker', SYMBOL='SYSTEM';
 const MIN=1,MAX=2,WINDOW=6*3600000;
 function createProgress({store,assets,now=Date.now}){
  let state={cursor:0,budget:1,clean:0,byAsset:{},events:[],lastAt:null},loaded=false,error=null,previous=null;
