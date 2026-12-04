@@ -15,7 +15,7 @@ function createProgress({store,assets,now=Date.now}){
  }loaded=true;error=null;return true;}catch{error='Progress restore failed';return false;}
  }
  function begin(reader){previous={rateLimited:reader.rateLimited||0,deferred:reader.deferred||0};}
- function finish(reader,blocked){const bad=blocked||reader.cooldownUntil||reader.rateLimited>(previous?.rateLimited??0)||reader.deferred>(previous?.deferred??0);if(bad){state.budget=MIN;state.clean=0;}else if(++state.clean>=3){state.budget=Math.min(MAX,state.budget+1);state.clean=0;}}
+ function finish(reader,blocked,paused=false){const bad=blocked||reader.cooldownUntil||reader.rateLimited>(previous?.rateLimited??0)||reader.deferred>(previous?.deferred??0);if(bad){state.budget=MIN;state.clean=0;}else if(!paused&&++state.clean>=3){state.budget=Math.min(MAX,state.budget+1);state.clean=0;}}
  function next(){const s=assets[state.cursor];state.cursor=(state.cursor+1)%assets.length;return s;}
  function attempt(s,lane){const c=counter(s);c[lane==='recent'?'recentAttempts':'historicalAttempts']++;c.lastAttempt=now();}
  function result(s,lane,value){if(value==='error')counter(s).errors++;if(lane==='historical'&&value==='legacy_reconciled'){counter(s).reconciled++;state.events.push({symbol:s,at:now()});}}
