@@ -1,0 +1,15 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {archivePage,createRead}=require('../research-archive-cli-v253');
+const now=Date.parse('2026-12-06T12:00:00Z'),cutoff='2026-11-29T12:00:00Z';
+const ticker='KXBTC15M-TEST',at='2026-11-25T00:03:00Z',close='2026-11-25T00:15:00Z';
+const quote={id:'quote:'+ticker+':1',kind:'quote',symbol:'BTC',ticker,at,payload:{ticker,at,open_time:'2026-11-25T00:00:00Z',close_time:close}};
+const outcome={id:'outcome:'+ticker,kind:'outcome',symbol:'BTC',ticker,at:'2026-11-25T00:17:00Z',payload:{verified:true,source:'kalshi_official',verification:'two_separated_official_kalshi_reads_same_source',result:'yes',close_time:close,settlement_ts:close,first_observation:'2026-11-25T00:16:00Z',second_observation:'2026-11-25T00:17:00Z'}};
+const reader=(quotes=[quote],outcomes=[outcome])=>async qs=>new URLSearchParams(qs).get('kind')==='eq.quote'?quotes:outcomes;
+const base={symbol:'BTC',cutoff,now,read:reader()};
+test('preview selects verified rows without storage writes',async()=>{const r=await archivePage({...base,storage:{putVerified:()=>{throw Error('unexpected upload')}}});assert.equal(r.eligible,1);assert.equal(r.cloudVerified,false);assert.equal(r.deletionAuthorized,false);assert.equal(r.manifest.rows,1);});
+test('missing, conflicting and duplicate outcomes remain protected',async()=>{for(const o of [[],[{...outcome,payload:{...outcome.payload,conflict:true}}],[outcome,outcome]]){const r=await archivePage({...base,read:reader([quote],o)});assert.equal(r.eligible,0);assert.equal(r.protected,1);}});
+test('mismatched market boundaries and quote identity fail closed',async()=>{const r=await archivePage({...base,read:reader([{...quote,payload:{...quote.payload,close_time:'2026-11-25T00:16:00Z'}}])});assert.equal(r.eligible,0);await assert.rejects(archivePage({...base,read:reader([{...quote,symbol:'ETH'}])}));});
+test('cursor advances over protected rows and validates limits',async()=>{const r=await archivePage({...base,limit:1,read:reader([quote],[])});assert.equal(r.nextAfterId,quote.id);await assert.rejects(archivePage({...base,limit:501}));await assert.rejects(archivePage({...base,cutoff:'2026-12-05T00:00:00Z'}));});
+test('upload requires verified readback receipt',async()=>{await assert.rejects(archivePage({...base,upload:true}));await assert.rejects(archivePage({...base,upload:true,storage:{putVerified:async()=>({verified:false,rows:1,deletionAuthorized:false})}}));const r=await archivePage({...base,upload:true,storage:{putVerified:async()=>({verified:true,rows:1,deletionAuthorized:false})}});assert.equal(r.cloudVerified,true);assert.equal(r.deletionAuthorized,false);});
+test('source transport is GET only and rejects non-Supabase hosts',async()=>{assert.throws(()=>createRead({url:'https://example.com',key:'test'}));const read=createRead({url:'https://example.supabase.co',key:'test',fetcher:async(url,opts)=>{assert.equal(opts.method,'GET');assert.equal(opts.redirect,'error');assert.ok(url.startsWith('https://example.supabase.co/rest/v1/mc_records?'));return new Response('[]');}});assert.deepEqual(await read('limit=1'),[]);});
