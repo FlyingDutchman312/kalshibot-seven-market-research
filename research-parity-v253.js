@@ -24,6 +24,6 @@ function compareLegacy({symbol,seconds,model,rows}){
    if(!b||a.n!==b.n||Math.abs(a.net-b.net)>EPS||a.status!==b.status||(a.meanNet===null?b.meanNet!==null:Math.abs(a.meanNet-b.meanNet)>EPS))mismatches.push({id,legacyN:a.n,expandedN:b?.n,legacyNet:a.net,expandedNet:b?.net});
   }
  }
- return {symbol,seconds,model,rows:rows.length,compared,excluded,mismatches,sharedEconomicsParity:compared>0&&mismatches.length===0,probabilityGenerationVerified:false,checkpointCollectionVerified:false,legacyMidpointGridIncluded:false,...g.SAFETY};
+ return {symbol,seconds,model,rows:rows.length,compared,excluded,mismatches,sharedEconomicsParity:compared>0&&mismatches.length===0,probabilityGenerationVerified:false,checkpointCollectionVerified:false,legacyMidpointGridIncluded:g.MODELS.includes('b'),...g.SAFETY};
 }
 module.exports={compareLegacy};
