@@ -151,6 +151,7 @@ async function expandedCoverageDataset(s){
  })().catch(e=>{expandedCoverageCache.delete(s);throw e;});
  expandedCoverageCache.set(s,entry);return entry.promise;
 }
+const registryDashboard=require('./research-registry-dashboard-v253').createLoader();
 const staticRoot=path.join(__dirname,'public');
 const server=http.createServer(async(req,res)=>{
  let u;try{u=new URL(req.url,'http://localhost');}catch{return send(res,400,{error:'Invalid URL'});}
@@ -162,6 +163,10 @@ const server=http.createServer(async(req,res)=>{
  if(route.startsWith('/api/')){
    const pass=req.headers['x-viewer-passphrase'];if(!authorized(pass,process.env.VIEWER_PASSPHRASE))return send(res,401,{error:'Viewer passphrase required. Set VIEWER_PASSPHRASE on the server and unlock dashboard.'});
    if(route==='/api/account'){try{return send(res,200,await account())}catch(e){return send(res,502,{connected:false,error:escapeError(e),orders_enabled:false});}}
+   if(route==='/api/registry-rankings'){
+     const s=(u.searchParams.get('symbol')||'').toUpperCase();if(!assets.includes(s))return send(res,400,{error:'Unknown symbol'});
+     try{return send(res,200,await registryDashboard(s));}catch(e){return send(res,503,{error:'Verified registry rankings unavailable'});}
+   }
    if(route==='/api/expanded-coverage'){
      const s=(u.searchParams.get('symbol')||'').toUpperCase();if(!assets.includes(s))return send(res,400,{error:'Unknown symbol'});
      try{return send(res,200,await expandedCoverageDataset(s));}catch(e){return send(res,503,{error:'Expanded coverage unavailable'});}
