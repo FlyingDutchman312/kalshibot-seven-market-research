@@ -1,0 +1,49 @@
+name: V2.5.3 archived profitability discovery
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: Archived market or all seven
+        type: choice
+        options: [BTC, BNB, ETH, SOL, XRP, GOLD, SILVER, ALL]
+        default: BTC
+permissions:
+  contents: read
+concurrency:
+  group: mc-v253-offline-discovery
+  cancel-in-progress: false
+jobs:
+  discovery:
+    if: github.ref == 'refs/heads/research/v2.5.3'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: mission-control-research
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Regression gate
+        run: npm test
+      - name: Verified archive discovery
+        env:
+          SUPABASE_URL: ${{ secrets.MC_RESEARCH_SUPABASE_URL }}
+          MC_RESEARCH_SUPABASE_KEY: ${{ secrets.MC_RESEARCH_SUPABASE_KEY }}
+          MC_RESEARCH_EMAIL: ${{ secrets.MC_RESEARCH_EMAIL }}
+          MC_RESEARCH_PASSWORD: ${{ secrets.MC_RESEARCH_PASSWORD }}
+          MC_MANUAL_DISCOVERY_ENABLED: 'true'
+          SCOPE: ${{ inputs.scope }}
+        run: |
+          set -eu
+          umask 077
+          mkdir -m 700 discovery-results
+          node research-pinned-discovery-v253.js "$SCOPE" discovery-results
+      - name: Preserve compact discovery evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mc-v253-discovery-${{ inputs.scope }}-${{ github.run_id }}
+          path: discovery-results/
+          retention-days: 30
+          if-no-files-found: error
