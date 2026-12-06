@@ -40,6 +40,16 @@ function createArchiveStorage({url,key,fetcher=fetch,enabled=false}={}){
   if(recovered.length!==rows.length)throw Error('Archive restore count mismatch');
   return {bucket:BUCKET,prefix,rows:recovered.length,compressedBytes:payload.length,verified:true,deletionAuthorized:false};
  }
- return {assertPrivate,putVerified};
+ async function readVerified(prefix){
+  if(typeof prefix!=='string'||!/^v1\/[a-f0-9]{64}$/.test(prefix))throw Error('Invalid archive identifier');
+  await assertPrivate();
+  const meta=await request('GET','/object/authenticated/'+BUCKET+'/'+prefix+'.manifest.json',undefined,undefined,65536);
+  if('v1/'+hash(meta)!==prefix)throw Error('Archive manifest identity mismatch');
+  const manifest=JSON.parse(meta.toString('utf8'));
+  if(!meta.equals(Buffer.from(canonical(manifest))))throw Error('Noncanonical archive manifest');
+  const bytes=await request('GET','/object/authenticated/'+BUCKET+'/'+prefix+'.jsonl.gz');
+  return {manifest,rows:restore(manifest,bytes),deletionAuthorized:false};
+ }
+ return {assertPrivate,putVerified,readVerified};
 }
 module.exports={createArchiveStorage,BUCKET};
