@@ -34,7 +34,9 @@ jobs:
       - name: Restricted historical replay
         env:
           SUPABASE_URL: ${{ secrets.MC_RESEARCH_SUPABASE_URL }}
-          SUPABASE_SECRET_KEY: ${{ secrets.MC_RESEARCH_SUPABASE_KEY }}
+          MC_RESEARCH_SUPABASE_KEY: ${{ secrets.MC_RESEARCH_SUPABASE_KEY }}
+          MC_RESEARCH_EMAIL: ${{ secrets.MC_RESEARCH_EMAIL }}
+          MC_RESEARCH_PASSWORD: ${{ secrets.MC_RESEARCH_PASSWORD }}
           MC_MANUAL_DATASET_ENABLED: 'true'
           REPLAY_SYMBOL: ${{ inputs.symbol }}
           REPLAY_CUTOFF: ${{ inputs.cutoff }}
@@ -42,7 +44,7 @@ jobs:
         run: |
           set -eu
           umask 077
-          test -n "$SUPABASE_URL" && test -n "$SUPABASE_SECRET_KEY" || { echo 'Research credentials not configured'; exit 1; }
+          test -n "$SUPABASE_URL" && test -n "$MC_RESEARCH_SUPABASE_KEY" && test -n "$MC_RESEARCH_EMAIL" && test -n "$MC_RESEARCH_PASSWORD" || { echo 'Research credentials not configured'; exit 1; }
           out="$(mktemp -d)"
           trap 'rm -f "$out/dataset.json"; rmdir "$out"' EXIT
           node research-dataset-cli-v253.js "$REPLAY_SYMBOL" "$REPLAY_CUTOFF" "$out/dataset.json"
