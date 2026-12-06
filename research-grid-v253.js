@@ -1,13 +1,13 @@
 'use strict';
 // Offline research definitions only. No collector activation, orders, or promotion.
 const CHECKPOINT_SECONDS=Object.freeze([...Array.from({length:19},(_,i)=>(i+1)*30),...Array.from({length:20},(_,i)=>600+i*15)]);
-const PRICE_BOUNDARIES=Object.freeze([1,5,10,15,20,25,30,35,40,45,50,55,60,65,70,75,80,85,90,95,99]);
+const PRICE_BOUNDARIES=Object.freeze([1,5,10,15,20,25,30,35,40,45,50,55,60,65,70,75,80,85,90,95,98,99]);
 const PRICE_BANDS=Object.freeze(PRICE_BOUNDARIES.flatMap((floor,i)=>PRICE_BOUNDARIES.slice(i+1).map(ceiling=>Object.freeze({floor,ceiling}))));
 const CONFIDENCE=Object.freeze([50,55,60,65,70,75,80,85,90,95,96,97,98,99]);
 const EDGE=Object.freeze([0,1,2,3,5,7,10,15]);
 const SLIPPAGE=Object.freeze([0,1,2,3,4,5]);
 const ASSETS=Object.freeze(['BTC','BNB','ETH','SOL','XRP','GOLD','SILVER']);
-const MODELS=Object.freeze(['p','challenger','priceAware','marketResidual','regimeAware']);
+const MODELS=Object.freeze(['p','b','challenger','priceAware','marketResidual','regimeAware']);
 const SAFETY=Object.freeze({researchOnly:true,ordersEnabled:false,tradingEnabled:false,prospectiveActivation:false,promotionEnabled:false});
 function checkpointFor(openMs,atMs,closeMs){
  if(![openMs,atMs,closeMs].every(Number.isSafeInteger)||closeMs-openMs!==900000||atMs<openMs||atMs>=closeMs)return null;
