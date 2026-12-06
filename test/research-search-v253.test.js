@@ -1,0 +1,12 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {searchShard}=require('../research-search-v253');
+const g=require('../research-grid-v253');
+const base={symbol:'BTC',seconds:180,model:'p',slippage:1};
+const row=(i,over={})=>({symbol:'BTC',seconds:180,ticker:'KXBTC15M-'+i,eligible:true,quality:'PASS',p:.85,yesAsk:.55,noAsk:.45,y:i%3?1:0,...over});
+const rows=Array.from({length:80},(_,i)=>row(i,{p:i%2?.55+(i%40)/100:.05+(i%40)/100,yesAsk:.15+(i%65)/100,noAsk:.15+(i%65)/100})).concat([row(100),row(100),row(101,{quality:'REJECT'}),row(102,{eligible:false}),row(103,{y:null})]);
+test('complete shard agrees with reference on every configuration',()=>{let offset=0,n=0;do{const page=searchShard({...base,rows,offset,limit:5000});for(const c of page.cells){const expected=g.evaluateCandidate(c.candidate,rows);assert.equal(c.ordinal,n++);assert.equal(c.id,expected.id);assert.equal(c.n,expected.n);assert.ok(Math.abs(c.net-expected.net)<1e-8);assert.equal(c.status,expected.status);}offset=page.nextOffset;}while(offset!==null);assert.equal(n,23520);});
+test('pagination boundary and empty page',()=>{const a=searchShard({...base,rows,offset:111,limit:3});assert.deepEqual(a.cells.map(c=>c.ordinal),[111,112,113]);assert.equal(a.nextOffset,114);assert.equal(searchShard({...base,rows,offset:23520}).examined,0);});
+test('invalid input rejected',()=>{for(const patch of [{symbol:'DOGE'},{seconds:900},{limit:5001},{offset:23521},{slippage:6}])assert.throws(()=>searchShard({...base,rows,...patch}));});
+test('zero evidence remains nonqualified',()=>{const a=searchShard({...base,rows:[],limit:10});assert.ok(a.cells.every(c=>c.n===0&&c.net===0&&c.meanNet===null&&c.status==='INSUFFICIENT_SAMPLE'));assert.equal(a.ordersEnabled,false);assert.equal(a.promotionEnabled,false);});
+test('duplicate market excluded and NO side preserved',()=>{const a=searchShard({...base,rows:[row(1),row(1),row(2,{p:.1,y:0,noAsk:.25})],limit:5000});assert.equal(a.eligibleRows,1);assert.ok(a.cells.some(c=>c.n===1&&c.net>0));});
