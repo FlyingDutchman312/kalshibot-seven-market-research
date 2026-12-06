@@ -134,6 +134,23 @@ async function independentDataset(s){
  entry.promise=(async()=>{const {predictions,outcomes,metadata}=await require('./bounded-scorecards').loadScorecard(store,s);const value={...independent.build({symbol:s,series:SERIES[s],predictions,outcomes,now:Date.parse(metadata.cutoff)}),possibly_truncated:metadata.possibly_truncated,read_metadata:metadata};value.adaptive_research=require('./adaptive-research').review(value);const rolling=require('./rolling-calibration').evaluate({symbol:s,predictions,outcomes,now:Date.parse(metadata.cutoff)});value.rolling_calibration={...rolling,checkpoints:rolling.checkpoints.map(({evidence,...summary})=>summary),possibly_truncated:metadata.possibly_truncated};entry.pending=false;entry.at=Date.now();return value;})().catch(e=>{independentCache.delete(s);throw e;});
  independentCache.set(s,entry);return entry.promise;
 }
+const expandedCoverageCache=new Map();
+async function expandedCoverageDataset(s){
+ const old=expandedCoverageCache.get(s);
+ if(old&&(old.pending||Date.now()-old.at<300000))return old.promise;
+ const entry={pending:true,at:0};
+ entry.promise=(async()=>{
+  const now=Date.now(),limit=500;
+  const raw=await store.list('research_observation_v253',s,limit);
+  const records=raw.filter(r=>r.version==='v253-expanded-prediction-v1').map(({id,symbol,ticker,at,...payload})=>({id,kind:'research_observation_v253',symbol,ticker,at,payload}));
+  const coverage=require('./research-expanded-coverage-v253').summarizeCoverage({symbol:s,records,now,complete:false});
+  const outcomes=records.length?await store.list('outcome',s,1000):[];
+  const calibration=require('./research-expanded-calibration-v253').evaluateExpanded({symbol:s,predictions:records,outcomes,now});
+  entry.pending=false;entry.at=Date.now();
+  return {...coverage,generatedAt:new Date(entry.at).toISOString(),readScope:{observationLimit:limit,observationRowsRead:raw.length,outcomeLimit:1000,outcomeRowsRead:outcomes.length,possiblyTruncated:raw.length>=limit||outcomes.length>=1000},calibration:{...calibration,checkpoints:calibration.checkpoints.map(({rows,...summary})=>summary)}};
+ })().catch(e=>{expandedCoverageCache.delete(s);throw e;});
+ expandedCoverageCache.set(s,entry);return entry.promise;
+}
 const staticRoot=path.join(__dirname,'public');
 const server=http.createServer(async(req,res)=>{
  let u;try{u=new URL(req.url,'http://localhost');}catch{return send(res,400,{error:'Invalid URL'});}
@@ -145,6 +162,10 @@ const server=http.createServer(async(req,res)=>{
  if(route.startsWith('/api/')){
    const pass=req.headers['x-viewer-passphrase'];if(!authorized(pass,process.env.VIEWER_PASSPHRASE))return send(res,401,{error:'Viewer passphrase required. Set VIEWER_PASSPHRASE on the server and unlock dashboard.'});
    if(route==='/api/account'){try{return send(res,200,await account())}catch(e){return send(res,502,{connected:false,error:escapeError(e),orders_enabled:false});}}
+   if(route==='/api/expanded-coverage'){
+     const s=(u.searchParams.get('symbol')||'').toUpperCase();if(!assets.includes(s))return send(res,400,{error:'Unknown symbol'});
+     try{return send(res,200,await expandedCoverageDataset(s));}catch(e){return send(res,503,{error:'Expanded coverage unavailable'});}
+   }
    if(route==='/api/independent-scorecards'){
      const s=(u.searchParams.get('symbol')||'').toUpperCase();if(!assets.includes(s))return send(res,400,{error:'Unknown symbol'});
      try{return send(res,200,await independentDataset(s));}catch(e){return send(res,503,{error:'Independent scorecard unavailable'});}
