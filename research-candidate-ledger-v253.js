@@ -3,7 +3,7 @@
 const {createHash}=require('node:crypto');
 const g=require('./research-grid-v253');
 const {canonical}=require('./research-archive-v253');
-const VERSION='v253-candidate-ledger-v1',TOTAL=g.PRICE_BANDS.length*g.CONFIDENCE.length*g.EDGE.length;
+const VERSION='v253-candidate-ledger-v2',TOTAL=g.PRICE_BANDS.length*g.CONFIDENCE.length*g.EDGE.length;
 const hash=x=>createHash('sha256').update(canonical(x)).digest('hex');
 const digest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 function context(c){
