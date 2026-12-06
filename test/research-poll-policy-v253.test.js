@@ -1,0 +1,10 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {createPolicy}=require('../research-poll-policy-v253');
+const healthy=()=>({reader:{rateLimited:0,requests:10,queued:0,active:false,cooldownUntil:null},storage:{failures:0,timeouts:0},healthy:true,pollDurationMs:3000,lateWindow:true});
+test('disabled policy always preserves baseline',()=>{const p=createPolicy();for(let i=0;i<10;i++)assert.equal(p.decide(healthy()),30000);});
+test('five healthy cycles required before bounded acceleration',()=>{const p=createPolicy({enabled:true});for(let i=0;i<4;i++)assert.equal(p.decide(healthy()),30000);assert.equal(p.decide(healthy()),15000);assert.equal(p.decide({...healthy(),lateWindow:false}),30000);});
+test('settlement activity, reader queue and slow polls protect baseline',()=>{for(const patch of [{settlementBusy:true},{pendingSecondReads:1},{reader:{...healthy().reader,queued:1}},{reader:{...healthy().reader,active:true}},{reader:{...healthy().reader,cooldownUntil:'active'}},{pollDurationMs:10001},{healthy:false},{storage:null}]){const p=createPolicy({enabled:true});for(let i=0;i<5;i++)p.decide(healthy());assert.equal(p.decide({...healthy(),...patch}),30000);assert.equal(p.status().stable,0);}});
+test('new rate limit or database failure requires timed stabilization',()=>{let now=1000000;const p=createPolicy({enabled:true,now:()=>now});for(let i=0;i<5;i++)p.decide(healthy());const bad={...healthy(),storage:{failures:1,timeouts:1}};assert.equal(p.decide(bad),30000);for(let i=0;i<5;i++)assert.equal(p.decide(bad),30000);now+=120000;assert.equal(p.decide(bad),15000);});
+test('counter reset treated as disruption',()=>{const p=createPolicy({enabled:true});const a={...healthy(),reader:{...healthy().reader,rateLimited:3}};for(let i=0;i<5;i++)p.decide(a);assert.equal(p.decide(healthy()),30000);});
+test('invalid baseline rejected',()=>{assert.throws(()=>createPolicy({baseMs:1000}));assert.throws(()=>createPolicy({baseMs:NaN}));});
