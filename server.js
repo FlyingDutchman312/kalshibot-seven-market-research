@@ -11,6 +11,7 @@ const {matchedCheckpoints}=require('./matched-checkpoints');
 const {SERIES,discover,kalshi,publicReader,snapshot,forecast,checkpoint,resultOf,settled,score,authorized,account,iso}=require('./lib');
 const zlib=require('node:zlib');
 const store=new Store(),PORT=Number(process.env.PORT||3000),POLL=Math.max(15,Number(process.env.POLL_SECONDS||30))*1000;
+const researchCollector=require('./research-observation-v253').createCollector({store,enabled:process.env.MC_EXPANDED_OBSERVATIONS_ENABLED==='true',maxPerMinute:7});
 const assets=Object.keys(SERIES),cache=new Map(),errors={};let lastPoll=null,working=false,cycles=0;
 const escapeError=e=>String(e?.message||e).slice(0,300);
 const send=(res,status,data)=>{let body=Buffer.from(JSON.stringify(data));const gzip=body.length>1024 && /(?:^|,|\s)gzip(?:\s|,|$)/i.test(res.req.headers['accept-encoding']||'');if(gzip)body=zlib.gzipSync(body);res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Vary':'Accept-Encoding',...(gzip?{'Content-Encoding':'gzip'}:{})});res.end(body);};
@@ -49,6 +50,12 @@ async function tickSymbol(s){
        }
      }
    }
+ }
+ // Optional passive work follows the original checkpoint path; no extra market reads.
+ if(process.env.MC_EXPANDED_OBSERVATIONS_ENABLED==='true'){
+   const reader=publicReader.status(),db=store.diagnostics();
+   const healthy=store.remote&&persistenceSnapshot?.ok===true&&!reader.cooldownUntil&&!sweepBusy&&!db?.lastFailure;
+   await researchCollector.capture(s,snap,{healthy});
  }
 }
 const recovery=require('./settlement');
@@ -125,7 +132,7 @@ const server=http.createServer(async(req,res)=>{
  let u;try{u=new URL(req.url,'http://localhost');}catch{return send(res,400,{error:'Invalid URL'});}
  if(req.method!=='GET')return send(res,405,{error:'Only GET is supported. No order-writing routes exist.'});
  const route=u.pathname;
- if(route==='/api/health'){const persistence=persistenceSnapshot||{ok:false,mode:store.mode};return send(res,200,{status:persistence.ok&&lastPoll?'running':'starting_or_degraded',version:"2.5.2",promotion_enabled:false,public_reads:publicReader.status(),settlement_freshness:freshness,adaptive_recovery:progress.status(freshness),paged_recovery:{enabled:pagedEnabled&&reconcileLegacy,scope:'scan_progress_not_lifetime_coverage',assets:paged.status()},settlement_scheduler:{...sweepStats,pendingSecondReads:secondReads.size,busy:sweepBusy},bandwidth_mode:"low-v1",research_cache_seconds:300,settlement_sweep_seconds:300,research_only:true,live_trading_enabled:false,demo_trading_enabled:false,orders_enabled:false,assets,series:SERIES,persistence,storage_diagnostics:store.diagnostics(),last_poll:lastPoll,cycles,poll_running:working,errors,account_key_configured:!!(process.env.KALSHI_API_KEY_ID&&process.env.KALSHI_PRIVATE_KEY_PEM),viewer_auth_enabled:!!process.env.VIEWER_PASSPHRASE});}
+ if(route==='/api/health'){const persistence=persistenceSnapshot||{ok:false,mode:store.mode};return send(res,200,{status:persistence.ok&&lastPoll?'running':'starting_or_degraded',version:"2.5.2",promotion_enabled:false,expanded_observations:researchCollector.status(),public_reads:publicReader.status(),settlement_freshness:freshness,adaptive_recovery:progress.status(freshness),paged_recovery:{enabled:pagedEnabled&&reconcileLegacy,scope:'scan_progress_not_lifetime_coverage',assets:paged.status()},settlement_scheduler:{...sweepStats,pendingSecondReads:secondReads.size,busy:sweepBusy},bandwidth_mode:"low-v1",research_cache_seconds:300,settlement_sweep_seconds:300,research_only:true,live_trading_enabled:false,demo_trading_enabled:false,orders_enabled:false,assets,series:SERIES,persistence,storage_diagnostics:store.diagnostics(),last_poll:lastPoll,cycles,poll_running:working,errors,account_key_configured:!!(process.env.KALSHI_API_KEY_ID&&process.env.KALSHI_PRIVATE_KEY_PEM),viewer_auth_enabled:!!process.env.VIEWER_PASSPHRASE});}
  if(route==='/api/overview')return send(res,200,{markets:assets.map(miniMarket),as_of:new Date().toISOString(),research_only:true});
  if(route==='/api/market'){const s=(u.searchParams.get('symbol')||'').toUpperCase();return assets.includes(s)?send(res,200,miniMarket(s)):send(res,400,{error:'Unknown symbol'});}
  if(route.startsWith('/api/')){
