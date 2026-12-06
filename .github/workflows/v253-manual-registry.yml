@@ -1,0 +1,53 @@
+name: V2.5.3 permanent candidate registry
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mc-v253-registry
+  cancel-in-progress: false
+jobs:
+  registry:
+    if: github.ref == 'refs/heads/research/v2.5.3'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: mission-control-research
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Regression gate
+        run: npm test
+      - name: Retrieve and verify original discovery artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          umask 077
+          mkdir -m 700 discovery-results
+          curl --fail --location --silent --show-error --max-time 120 --max-filesize 2097152 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/FlyingDutchman312/kalshibot-seven-market-research/actions/artifacts/16010384250/zip" -o discovery.zip
+          echo '4453f524bde28e0d79c7d296e79af5dc3c4c6cf4d0126accec57de20e37eb953  discovery.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import zipfile, pathlib
+          assets = ('BTC','BNB','ETH','SOL','XRP','GOLD','SILVER')
+          names = {s + ext for s in assets for ext in ('.report.json','.ledger.ndjson')}
+          with zipfile.ZipFile('discovery.zip') as z:
+              entries = z.infolist()
+              if len(entries) != 14 or {i.filename for i in entries} != names or sum(i.file_size for i in entries) > 32*1024*1024:
+                  raise ValueError('Unexpected archive structure')
+              for entry in entries:
+                  with open(pathlib.Path('discovery-results') / entry.filename, 'xb') as out:
+                      out.write(z.read(entry))
+          PY
+      - name: Permanent restricted upload and verified restoration
+        env:
+          SUPABASE_URL: ${{ secrets.MC_RESEARCH_SUPABASE_URL }}
+          MC_RESEARCH_SUPABASE_KEY: ${{ secrets.MC_RESEARCH_SUPABASE_KEY }}
+          MC_RESEARCH_EMAIL: ${{ secrets.MC_RESEARCH_EMAIL }}
+          MC_RESEARCH_PASSWORD: ${{ secrets.MC_RESEARCH_PASSWORD }}
+          MC_MANUAL_REGISTRY_ENABLED: 'true'
+        run: node research-registry-cli-v253.js discovery-results
