@@ -5,7 +5,7 @@ on:
       symbol:
         description: Research asset
         type: choice
-        options: [BTC, BNB, ETH, SOL, XRP, GOLD, SILVER]
+        options: [BTC, BNB, ETH, SOL, XRP, GOLD, SILVER, REMAINING_SIX]
         default: BTC
       archive:
         description: Permanently archive and verify dataset (append-only)
@@ -52,5 +52,10 @@ jobs:
           test -n "$SUPABASE_URL" && test -n "$MC_RESEARCH_SUPABASE_KEY" && test -n "$MC_RESEARCH_EMAIL" && test -n "$MC_RESEARCH_PASSWORD" || { echo 'Research credentials not configured'; exit 1; }
           out="$(mktemp -d)"
           trap 'rm -f "$out/dataset.json"; rmdir "$out"' EXIT
-          node research-dataset-cli-v253.js "$REPLAY_SYMBOL" "$REPLAY_CUTOFF" "$out/dataset.json"
+          if [ "$REPLAY_SYMBOL" = "REMAINING_SIX" ]; then
+            test "$MC_MANUAL_DATASET_ARCHIVE_ENABLED" = "true" || { echo "Batch requires explicit archive opt-in"; exit 1; }
+            node research-dataset-batch-v253.js "$REPLAY_CUTOFF"
+          else
+            node research-dataset-cli-v253.js "$REPLAY_SYMBOL" "$REPLAY_CUTOFF" "$out/dataset.json"
+          fi
           echo 'Historical replay verified; archive status is recorded in the receipt. Raw dataset not logged.'
