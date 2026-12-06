@@ -1,0 +1,51 @@
+name: V2.5.3 manual historical replay
+on:
+  workflow_dispatch:
+    inputs:
+      symbol:
+        description: Research asset
+        type: choice
+        options: [BTC, BNB, ETH, SOL, XRP, GOLD, SILVER]
+        default: BTC
+      cutoff:
+        description: Fixed historical UTC cutoff (ISO milliseconds)
+        type: string
+        default: '2026-12-06T00:30:00.000Z'
+permissions:
+  contents: read
+concurrency:
+  group: mc-v253-manual-historical-replay
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.ref == 'refs/heads/research/v2.5.3'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: mission-control-research
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Regression gate
+        run: npm test
+      - name: Restricted historical replay
+        env:
+          SUPABASE_URL: ${{ secrets.MC_RESEARCH_SUPABASE_URL }}
+          MC_RESEARCH_SUPABASE_KEY: ${{ secrets.MC_RESEARCH_SUPABASE_KEY }}
+          MC_RESEARCH_EMAIL: ${{ secrets.MC_RESEARCH_EMAIL }}
+          MC_RESEARCH_PASSWORD: ${{ secrets.MC_RESEARCH_PASSWORD }}
+          MC_MANUAL_DATASET_ENABLED: 'true'
+          REPLAY_SYMBOL: ${{ inputs.symbol }}
+          REPLAY_CUTOFF: ${{ inputs.cutoff }}
+        shell: bash
+        run: |
+          set -eu
+          umask 077
+          test -n "$SUPABASE_URL" && test -n "$MC_RESEARCH_SUPABASE_KEY" && test -n "$MC_RESEARCH_EMAIL" && test -n "$MC_RESEARCH_PASSWORD" || { echo 'Research credentials not configured'; exit 1; }
+          out="$(mktemp -d)"
+          trap 'rm -f "$out/dataset.json"; rmdir "$out"' EXIT
+          node research-dataset-cli-v253.js "$REPLAY_SYMBOL" "$REPLAY_CUTOFF" "$out/dataset.json"
+          echo 'Historical replay verified; raw dataset not uploaded or logged.'
