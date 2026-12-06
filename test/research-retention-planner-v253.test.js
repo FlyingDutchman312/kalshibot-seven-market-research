@@ -1,0 +1,12 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {planRetention}=require('../research-retention-planner-v253');
+const {canonical}=require('../research-archive-v253');
+const {createHash}=require('node:crypto');
+const now=Date.UTC(2026,11,6),r={id:'research-prediction:1',kind:'research_observation_v253',at:'2026-10-01T00:00:00.000Z',payload:{evidence:true}};
+const receipt={id:r.id,restored:true,independentlyVerified:true,strictSettlementVerified:true,conflictFree:true,archiveSha256:'a'.repeat(64),recordSha256:createHash('sha256').update(canonical(r)).digest('hex'),archiveRef:'private/archive',verifiedAt:'2026-11-01T00:00:00.000Z'};
+const base={records:[r],receipts:[receipt],now,inventoryComplete:true,dependenciesComplete:true};
+test('retention planner only permits manual review and never deletion',()=>{const p=planRetention(base);assert.equal(p.reviewCount,1);assert.equal(p.deletionAuthorized,false);assert.equal(p.physicalSavingsVerified,false);assert.equal(p.items[0].status,'MANUAL_REVIEW_ONLY');});
+test('retention planner protects incomplete inventory and dependencies',()=>{for(const k of ['inventoryComplete','dependenciesComplete'])assert.equal(planRetention({...base,[k]:false}).reviewCount,0);assert.equal(planRetention({...base,dependencies:[r.id]}).reviewCount,0);});
+test('retention planner protects missing conflicting and mismatched receipts',()=>{for(const receipts of [[],[receipt,receipt],[{...receipt,recordSha256:'b'.repeat(64)}],[{...receipt,strictSettlementVerified:false}],[{...receipt,conflictFree:false}],[{...receipt,independentlyVerified:false}]])assert.equal(planRetention({...base,receipts}).reviewCount,0);});
+test('retention planner protects duplicate IDs and official outcomes',()=>{assert.equal(planRetention({...base,records:[r,r]}).reviewCount,0);assert.equal(planRetention({...base,records:[{...r,kind:'outcome'}]}).reviewCount,0);assert.equal(planRetention({...base,now:Date.UTC(2026,9,15)}).reviewCount,0);assert.throws(()=>planRetention({...base,hotDays:29}));});
