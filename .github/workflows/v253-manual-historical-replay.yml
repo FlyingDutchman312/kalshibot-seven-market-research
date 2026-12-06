@@ -7,6 +7,10 @@ on:
         type: choice
         options: [BTC, BNB, ETH, SOL, XRP, GOLD, SILVER]
         default: BTC
+      archive:
+        description: Permanently archive and verify dataset (append-only)
+        type: boolean
+        default: false
       cutoff:
         description: Fixed historical UTC cutoff (ISO milliseconds)
         type: string
@@ -38,6 +42,7 @@ jobs:
           MC_RESEARCH_EMAIL: ${{ secrets.MC_RESEARCH_EMAIL }}
           MC_RESEARCH_PASSWORD: ${{ secrets.MC_RESEARCH_PASSWORD }}
           MC_MANUAL_DATASET_ENABLED: 'true'
+          MC_MANUAL_DATASET_ARCHIVE_ENABLED: ${{ inputs.archive }}
           REPLAY_SYMBOL: ${{ inputs.symbol }}
           REPLAY_CUTOFF: ${{ inputs.cutoff }}
         shell: bash
@@ -48,4 +53,4 @@ jobs:
           out="$(mktemp -d)"
           trap 'rm -f "$out/dataset.json"; rmdir "$out"' EXIT
           node research-dataset-cli-v253.js "$REPLAY_SYMBOL" "$REPLAY_CUTOFF" "$out/dataset.json"
-          echo 'Historical replay verified; raw dataset not uploaded or logged.'
+          echo 'Historical replay verified; archive status is recorded in the receipt. Raw dataset not logged.'
