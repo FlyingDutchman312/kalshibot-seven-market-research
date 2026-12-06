@@ -1,5 +1,5 @@
 'use strict';
-// Explicit manual read-only research replay; no remote writes or activation.
+// Explicit manual research replay; optional append-only archive, no database writes or activation.
 const {createHash}=require('node:crypto');
 const {readFileSync,writeFileSync}=require('node:fs');
 const {execFileSync}=require('node:child_process');
@@ -7,10 +7,11 @@ const path=require('node:path');
 const {canonical}=require('./research-archive-v253');
 const {buildDataset,verifyDataset,MAX_ROWS,MAX_BYTES}=require('./research-dataset-v253');
 const {ASSETS,SAFETY}=require('./research-grid-v253');
+const {createDatasetStorage}=require('./research-dataset-storage-v253');
 const hash=x=>createHash('sha256').update(canonical(x)).digest('hex');
-const FILES=['rolling-calibration.js','expanded-calibration.js','market-regimes.js','settlement.js','research-grid-v253.js','research-dataset-v253.js','research-dataset-cli-v253.js','research-archive-v253.js','research-archive-cli-v253.js','research-archive-storage-v253.js'];
+const FILES=['rolling-calibration.js','expanded-calibration.js','market-regimes.js','settlement.js','research-grid-v253.js','research-dataset-v253.js','research-dataset-cli-v253.js','research-archive-v253.js','research-archive-cli-v253.js','research-archive-storage-v253.js','research-dataset-archive-v253.js','research-dataset-storage-v253.js'];
 const RESEARCH_UID='5703bec2-005b-4e39-93b0-a8c811328f6d', RESEARCH_CUTOFF='2026-12-06T00:30:00.000Z';
-async function createResearchRead({url,key,email,password,fetcher=fetch}={}){
+async function createResearchRead({url,key,email,password,fetcher=fetch,onVerifiedSession}={}){
  if(url!=='https://wijqcnecsdznquqsbhth.supabase.co'||typeof key!=='string'||!key.startsWith('sb_publishable_')||typeof email!=='string'||!email||typeof password!=='string'||!password)throw Error('Invalid restricted research credentials');
  const request=async (endpoint,options,maxBytes=MAX_BYTES)=>{
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
@@ -27,6 +28,7 @@ async function createResearchRead({url,key,email,password,fetcher=fetch}={}){
  const headers={apikey:key,Authorization:'Bearer '+session.access_token};
  const user=await request('/auth/v1/user',{method:'GET',headers},65536);
  if(user?.id!==RESEARCH_UID||user.role!=='authenticated')throw Error('Research identity verification failed');
+ if(onVerifiedSession!==undefined){if(typeof onVerifiedSession!=='function')throw Error('Invalid session callback');onVerifiedSession(session.access_token);}
  return async qs=>{
   const q=new URLSearchParams(qs),keys=[...q.keys()];
   if(keys.some(k=>!['select','kind','symbol','at','order','limit','id'].includes(k))||new Set(keys).size!==keys.length||q.get('select')!=='id,kind,symbol,ticker,at,payload'||!['eq.forward','eq.outcome'].includes(q.get('kind'))||!ASSETS.some(a=>q.get('symbol')==='eq.'+a)||q.get('at')!=='lte.'+RESEARCH_CUTOFF||q.get('order')!=='id.asc'||!/^\d+$/.test(q.get('limit')||'')||Number(q.get('limit'))<1||Number(q.get('limit'))>500||(q.has('id')&&!/^gt\.[A-Za-z0-9:_-]+$/.test(q.get('id'))))throw Error('Invalid restricted research query');
@@ -82,10 +84,15 @@ async function main(){
  if(process.env.MC_MANUAL_DATASET_ENABLED!=='true'||!destination||process.argv.length!==5)throw Error('Explicit manual replay enable, asset, ISO cutoff and new private output file required');
  const hashes=sourceHashes();
  if(cutoff!==RESEARCH_CUTOFF||!ASSETS.includes(symbol))throw Error('Invalid fixed research scope');
- const read=await createResearchRead({url:process.env.SUPABASE_URL,key:process.env.MC_RESEARCH_SUPABASE_KEY,email:process.env.MC_RESEARCH_EMAIL,password:process.env.MC_RESEARCH_PASSWORD});
+ const archive=process.env.MC_MANUAL_DATASET_ARCHIVE_ENABLED==='true';
+ const url=process.env.SUPABASE_URL,key=process.env.MC_RESEARCH_SUPABASE_KEY;
+ let storage;
+ const read=await createResearchRead({url,key,email:process.env.MC_RESEARCH_EMAIL,password:process.env.MC_RESEARCH_PASSWORD,onVerifiedSession:archive?accessToken=>{storage=createDatasetStorage({url,key,accessToken,enabled:true});}:undefined});
  const output=await replayHistorical({read,symbol,cutoff,...hashes});
- writeFileSync(destination,canonical({...output,sourceCommit:hashes.commit}),{flag:'wx',mode:0o600});
- console.log(JSON.stringify({...output.receipt,sourceCommit:hashes.commit}));
+ const envelope={...output,sourceCommit:hashes.commit};
+ writeFileSync(destination,canonical(envelope),{flag:'wx',mode:0o600});
+ const saved=archive?await storage.putVerified(envelope):null;
+ console.log(JSON.stringify({...output.receipt,sourceCommit:hashes.commit,...(saved?{remotePersisted:true,archive:saved}:{})}));
 }
 if(require.main===module)main().catch(()=>{console.error('DATASET_REPLAY_ABORTED');process.exitCode=1;});
 module.exports={readSnapshot,replayHistorical,sourceHashes,createResearchRead};
