@@ -54,7 +54,8 @@ async function tickSymbol(s){
  // Optional passive work follows the original checkpoint path; no extra market reads.
  if(process.env.MC_EXPANDED_OBSERVATIONS_ENABLED==='true'){
    const reader=publicReader.status(),db=store.diagnostics();
-   const healthy=store.remote&&persistenceSnapshot?.ok===true&&!reader.cooldownUntil&&!sweepBusy&&!db?.lastFailure;
+   const dbRecovered=!db?.lastFailure||(Number.isFinite(Date.parse(db?.lastSuccessAt))&&Date.parse(db.lastSuccessAt)>Date.parse(db.lastFailure.at));
+   const healthy=store.remote&&persistenceSnapshot?.ok===true&&!reader.cooldownUntil&&!sweepBusy&&dbRecovered;
    await researchCollector.capture(s,snap,{healthy});
  }
 }
