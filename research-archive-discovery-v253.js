@@ -13,7 +13,8 @@ function discoverDataset({record,onPage,enabled=false}={}){
  if(enabled!==true||typeof onPage!=='function')throw Error('Explicit offline discovery and ledger sink required');
  const b=verifyDataset(record),rows=b.rows;
  if(!rows.length)throw Error('No matched discovery observations');
- const discoveryStart=new Date(Math.min(...rows.map(r=>Date.parse(r.at)))).toISOString();
+ if(rows.some(r=>!Number.isSafeInteger(r.at)||r.at>=Date.parse(b.cutoff)))throw Error('Invalid scored discovery timestamp');
+ const discoveryStart=new Date(rows.reduce((min,r)=>Math.min(min,r.at),Infinity)).toISOString();
  const report={symbol:b.symbol,datasetSha256:record.datasetSha256,modelSha256:b.modelSha256,codeSha256:b.codeSha256,cutoff:b.cutoff,discoveryStart,checkpoints:[],missingCheckpoints:[],examined:0,positive:0,negative:0,flat:0,empty:0,positive100:0,pages:0,qualified:false,status:'DISCOVERY_ONLY',...g.SAFETY};
  for(const seconds of g.CHECKPOINT_SECONDS){
   const cohort=rows.filter(r=>r.seconds===seconds);
