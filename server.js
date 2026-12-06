@@ -12,9 +12,10 @@ const {SERIES,discover,kalshi,publicReader,snapshot,forecast,checkpoint,resultOf
 const zlib=require('node:zlib');
 const store=new Store(),PORT=Number(process.env.PORT||3000),POLL=Math.max(15,Number(process.env.POLL_SECONDS||30))*1000;
 const expandedEnabled=process.env.MC_EXPANDED_OBSERVATIONS_ENABLED==='true';
+const expandedPredictionEnabled=expandedEnabled&&process.env.MC_EXPANDED_PREDICTIONS_ENABLED==='true';
 const adaptiveEnabled=expandedEnabled&&process.env.MC_EXPANDED_ADAPTIVE_POLL_ENABLED==='true';
 const observationBudget=adaptiveEnabled?28:7;
-const researchCollector=require('./research-observation-v253').createCollector({store,enabled:expandedEnabled,maxPerMinute:observationBudget});
+const researchCollector=require('./research-observation-v253').createCollector({store,enabled:expandedEnabled,predictionEnabled:expandedPredictionEnabled,maxPerMinute:observationBudget});
 const researchPollPolicy=require('./research-poll-policy-v253').createPolicy({enabled:adaptiveEnabled,baseMs:POLL});
 const assets=Object.keys(SERIES),cache=new Map(),errors={};let lastPoll=null,working=false,cycles=0;
 const escapeError=e=>String(e?.message||e).slice(0,300);
@@ -26,6 +27,7 @@ async function tickSymbol(s){
  const now=new Date().toISOString(),rawSnap=snapshot(m,now);
  const quality=assessQuote(rawSnap,cur,Date.parse(now));
  const snap={...rawSnap,...quality};
+ researchCollector.remember(s,snap);
  const id=`quote:${m.ticker}:${Math.floor(Date.now()/30000)}`;
  await store.put('quote',s,m.ticker,id,snap,now);
  const cp=checkpoint(m);
