@@ -8,7 +8,7 @@ const hash=x=>createHash('sha256').update(canonical(x)).digest('hex');
 const digest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 function context(c){
  if(!c||!digest(c.datasetSha256)||!digest(c.modelSha256)||!digest(c.codeSha256)||!Number.isFinite(Date.parse(c.cutoff))||!Number.isFinite(Date.parse(c.discoveryStart))||Date.parse(c.discoveryStart)>=Date.parse(c.cutoff)||!g.ASSETS.includes(c.symbol)||!g.CHECKPOINT_SECONDS.includes(c.seconds)||!g.MODELS.includes(c.model)||!g.SLIPPAGE.includes(c.slippage))throw Error('Invalid discovery lineage');
- return {datasetSha256:c.datasetSha256,modelSha256:c.modelSha256,codeSha256:c.codeSha256,cutoff:c.cutoff,discoveryStart:c.discoveryStart,symbol:c.symbol,seconds:c.seconds,model:c.model,slippage:c.slippage};
+ return {gridVersion:VERSION,datasetSha256:c.datasetSha256,modelSha256:c.modelSha256,codeSha256:c.codeSha256,cutoff:c.cutoff,discoveryStart:c.discoveryStart,symbol:c.symbol,seconds:c.seconds,model:c.model,slippage:c.slippage};
 }
 function candidateAt(c,ordinal){
  const stride=g.CONFIDENCE.length*g.EDGE.length,rem=ordinal%stride;
