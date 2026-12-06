@@ -35,7 +35,9 @@ class Store {
   const {id,kind,symbol,ticker,at,payload}=row||{};
   const {observation}=require('./research-observation-v253');
   const expected=observation(symbol,{ticker,at,open_time:payload?.market_open_time,close_time:payload?.market_close_time,worker_observation_quality:payload?.quote_quality,status:'open',...payload?.quote});
-  if(!expected||kind!==expected.kind||id!==expected.id||JSON.stringify(payload)!==JSON.stringify(expected.payload))throw Error('Invalid research observation');
+  const expanded=payload?.version==='v253-expanded-prediction-v1';
+  if(expanded){if(!require('./research-expanded-prediction-v253').validatePrediction(row))throw Error('Invalid expanded research prediction');}
+  else if(!expected||kind!==expected.kind||id!==expected.id||JSON.stringify(payload)!==JSON.stringify(expected.payload))throw Error('Invalid research observation');
   if(this.remote){
    const rows=await this.request('POST','on_conflict=id',[row],true);
    if(!Array.isArray(rows)||rows.length>1)throw Error('Unexpected observation insert response');
