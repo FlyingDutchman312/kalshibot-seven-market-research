@@ -1,0 +1,15 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {freezeProtocol,evaluateFrozen}=require('../research-holdout-v253');
+const {FAMILY}=require('../research-qualification-v253');
+const candidate={symbol:'BTC',seconds:180,model:'p',slippage:1,floor:1,ceiling:60,confidence:70,edge:1};
+const args={candidate,discoverySha256:'a'.repeat(64),modelSha256:'b'.repeat(64),codeSha256:'c'.repeat(64),discoveryCutoff:'2026-11-20T00:00:00Z',freezeAt:'2026-11-21T00:00:00Z',holdoutEnd:'2026-12-19T00:00:00Z'};
+const p=freezeProtocol(args),now=Date.parse(args.holdoutEnd),iso=x=>new Date(x).toISOString();
+function row(i,win=true){const open=Date.parse(args.freezeAt)+i*3600000,at=open+180000,close=open+900000,ticker='KXBTC15M-TEST'+i;return {symbol:'BTC',seconds:180,ticker,at:iso(at),openTime:iso(open),closeTime:iso(close),latestEvidenceAt:args.discoveryCutoff,modelFrozenAt:args.freezeAt,protocolSha256:p.sha256,modelSha256:args.modelSha256,codeSha256:args.codeSha256,eligible:true,quality:'PASS',origin:'live_forward_pre_settlement',officialResultKnownAtPrediction:false,p:.9,yesAsk:.1,noAsk:.9,y:Number(win),outcome:{ticker,symbol:'BTC',verified:true,source:'kalshi_official',verification:'two_separated_official_kalshi_reads_same_source',result:win?'yes':'no',close_time:iso(close),settlement_ts:iso(close),first_observation:iso(close+30000),second_observation:iso(close+60000),at:iso(close+60000)}};}
+const rows=()=>Array.from({length:28*12},(_,i)=>row(i*2));
+test('protocol deterministic and binds parameters and lineage',()=>{assert.deepEqual(freezeProtocol(args),p);assert.notEqual(freezeProtocol({...args,modelSha256:'d'.repeat(64)}).sha256,p.sha256);assert.throws(()=>freezeProtocol({...args,familySize:FAMILY-1}));assert.throws(()=>freezeProtocol({...args,holdoutEnd:'2026-12-01T00:00:00Z'}));});
+test('four positive weekly blocks still cannot qualify or promote',()=>{const r=evaluateFrozen({protocol:p,rows:rows(),now});assert.equal(r.coveredBlocks,4);assert.equal(r.positiveBlocks,4);assert.equal(r.overall.n,336);assert.equal(r.blockDiagnosticPass,true);assert.equal(r.qualified,false);assert.equal(r.promotionEnabled,false);});
+test('incomplete holdout rejected',()=>assert.throws(()=>evaluateFrozen({protocol:p,rows:[],now:now-1})));
+test('changed protocol or row lineage rejected',()=>{assert.throws(()=>evaluateFrozen({protocol:{...p,body:{...p.body,blockDays:1}},rows:[],now}));const r=row(0);r.modelSha256='d'.repeat(64);assert.throws(()=>evaluateFrozen({protocol:p,rows:[r],now}));});
+test('one losing week or missing week fails stability diagnostic',()=>{const a=rows().map((r,i)=>i<84?row(i*2,false):r);assert.equal(evaluateFrozen({protocol:p,rows:a,now}).blockDiagnosticPass,false);const b=rows().slice(84);assert.equal(evaluateFrozen({protocol:p,rows:b,now}).coveredBlocks,3);});
+test('global duplicate excluded across blocks',()=>{const a=rows();a.push({...a[0],openTime:a[100].openTime});const r=evaluateFrozen({protocol:p,rows:a,now});assert.equal(r.overall.duplicates,2);assert.equal(r.blocks.reduce((s,x)=>s+x.n,0),335);assert.equal(r.blockDiagnosticPass,false);});
