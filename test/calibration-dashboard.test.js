@@ -6,7 +6,7 @@ test('calibration dashboard has unique required element IDs and versioned script
  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
  assert.equal(new Set(ids).size,ids.length);
  for(const id of ['calStatus','calTrain','calHoldout','calWeight','calAdvantage','calDetails','calModels','calBins','calEconNote','calEconomics','calReadNote','adaptiveStatus','adaptiveRows','adaptiveNote']){assert.ok(ids.includes(id),id);assert.ok(js.includes("'"+id+"'"),id);}
- assert.ok(html.includes('/independent-scorecards.js?v=2.4.6'));
+ assert.ok(html.includes('/independent-scorecards.js?v=2.5.2'));
  assert.ok(js.includes('renderCalibration();'));
  assert.ok(js.includes('renderAdaptive();'));
 });
@@ -17,3 +17,5 @@ test('dashboard link preserves existing authenticated research route',()=>{
  assert.ok(js.includes('x-viewer-passphrase'));
  assert.ok(!js.includes('innerHTML'));
 });
+
+ test('rolling calibration dashboard has unique required IDs',()=>{const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../public/independent-scorecards.html'),'utf8');for(const id of ['rollingStatus','rollingModels','rollingEconomics'])assert.equal(html.split('id="'+id+'"').length-1,1);});
