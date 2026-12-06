@@ -1,0 +1,12 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {pack,restore,canonical,MAX_ROWS}=require('../research-archive-v253');
+const cutoff='2026-12-01T00:00:00Z';
+const row=(i,symbol='BTC')=>({id:'quote:KX'+symbol+'15M-TEST:'+i,kind:'quote',symbol,ticker:'KX'+symbol+'15M-TEST',at:'2026-11-25T00:00:00Z',payload:{market_p:.5,yes_ask:.51,no_ask:.51,nested:{b:[1,null,true],a:'quote'}}});
+test('lossless round trip across all seven assets',()=>{const rows=['BTC','BNB','ETH','SOL','XRP','GOLD','SILVER'].map((s,i)=>row(i,s));const a=pack(rows,{cutoff});assert.equal(a.manifest.rows,7);assert.deepEqual(restore(a.manifest,a.compressed),rows.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0));});
+test('deterministic archive independent of row and payload key ordering',()=>{const rows=[row(1),row(2)];const a=pack(rows,{cutoff}),b=pack(rows.reverse(),{cutoff});assert.deepEqual(a.manifest,b.manifest);assert.deepEqual(a.compressed,b.compressed);assert.equal(canonical({z:1,a:2}),canonical({a:2,z:1}));});
+test('corrupted compressed data rejected',()=>{const a=pack([row(1)],{cutoff});const bad=Buffer.from(a.compressed);bad[10]^=1;assert.throws(()=>restore(a.manifest,bad));});
+test('manifest changes and deletion authorization rejected',()=>{const a=pack([row(1)],{cutoff});for(const patch of [{rows:2},{rawSha256:'0'.repeat(64)},{idSha256:'0'.repeat(64)},{deletionAuthorized:true},{ordersEnabled:true},{cutoff:'2026-11-01T00:00:00Z'}])assert.throws(()=>restore({...a.manifest,...patch},a.compressed));});
+test('protected categories and recent observations rejected',()=>{for(const patch of [{kind:'outcome'},{kind:'forward'},{kind:'audit'},{kind:'paper'},{kind:'worker'},{at:cutoff},{symbol:'DOGE'},{id:'wrong'}])assert.throws(()=>pack([{...row(1),...patch}],{cutoff}));});
+test('duplicate IDs and oversized batches fail closed',()=>{assert.throws(()=>pack([row(1),row(1)],{cutoff}));assert.throws(()=>pack(Array.from({length:MAX_ROWS+1},(_,i)=>row(i)),{cutoff}));assert.throws(()=>pack([],{cutoff}));});
+test('bounded synthetic quote compression preserves every record',()=>{const rows=Array.from({length:MAX_ROWS},(_,i)=>row(i));const a=pack(rows,{cutoff});assert.equal(restore(a.manifest,a.compressed).length,MAX_ROWS);assert.ok(a.manifest.compressedBytes<a.manifest.rawBytes);assert.equal(a.manifest.deletionAuthorized,false);});
