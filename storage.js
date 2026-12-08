@@ -30,6 +30,25 @@ class Store {
  diagnostics(){return this.requestStats?{...this.requestStats}:null;}
 
  async put(kind,symbol,ticker,id,payload,at=new Date().toISOString()){const row={id,kind,symbol,ticker,at,payload};if(this.remote)return this.request('POST','on_conflict=id',[row]);this.db.prepare('INSERT INTO mc_records(id,kind,symbol,ticker,at,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,at=excluded.at').run(id,kind,symbol,ticker,at,JSON.stringify(payload));return row;}
+ async insertResearchObservation(row){
+  // Insert-only, separate record kind; never overwrite the first receipt.
+  const {id,kind,symbol,ticker,at,payload}=row||{};
+  const {observation}=require('./research-observation-v253');
+  const expected=observation(symbol,{ticker,at,open_time:payload?.market_open_time,close_time:payload?.market_close_time,worker_observation_quality:payload?.quote_quality,status:'open',...payload?.quote});
+  const expanded=payload?.version==='v253-expanded-prediction-v1';
+  if(expanded){if(!require('./research-expanded-prediction-v253').validatePrediction(row))throw Error('Invalid expanded research prediction');}
+  else if(!expected||kind!==expected.kind||id!==expected.id||JSON.stringify(payload)!==JSON.stringify(expected.payload))throw Error('Invalid research observation');
+  if(this.remote){
+   const rows=await this.request('POST','on_conflict=id',[row],true);
+   if(!Array.isArray(rows)||rows.length>1)throw Error('Unexpected observation insert response');
+   if(rows.length===1&&rows[0].id===id&&rows[0].kind===kind&&rows[0].ticker===ticker&&rows[0].symbol===symbol&&Date.parse(rows[0].at)===Date.parse(at))return 'inserted';
+   if(rows.length===0){const saved=await this.find(kind,symbol,id);if(saved&&saved.ticker===ticker&&saved.version===payload.version&&saved.seconds===payload.seconds)return 'duplicate';}
+   return 'unconfirmed';
+  }
+  const result=this.db.prepare('INSERT INTO mc_records(id,kind,symbol,ticker,at,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING').run(id,kind,symbol,ticker,at,JSON.stringify(payload));
+  if(Number(result.changes)===1)return 'inserted';
+  const saved=await this.find(kind,symbol,id);return saved&&saved.ticker===ticker&&saved.version===payload.version&&saved.seconds===payload.seconds?'duplicate':'unconfirmed';
+ }
  async insertOutcome(symbol,ticker,payload,at){const id='outcome:'+ticker,row={id,kind:'outcome',symbol,ticker,at,payload};if(this.remote)return this.request('POST','on_conflict=id',[row],true);this.db.prepare('INSERT INTO mc_records(id,kind,symbol,ticker,at,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING').run(id,'outcome',symbol,ticker,at,JSON.stringify(payload));}
  async reconcileOutcome(symbol,ticker,expected,body,at){
   // Atomic compare-and-swap against the original row; retain all original evidence.

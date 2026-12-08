@@ -22,7 +22,7 @@ jobs:
                 try {
                   const r=await fetch(\"http://127.0.0.1:\"+server.address().port+\"/api/health\");
                   const h=await r.json();
-                  if(!r.ok||h.version!==\"2.5.1\"||h.research_only!==true||h.orders_enabled!==false||h.live_trading_enabled!==false||h.demo_trading_enabled!==false||h.promotion_enabled!==false||h.assets.length!==7)throw Error(\"Runtime safety mismatch\");
+                  if(!r.ok||h.version!==require(\"./package.json\").version||h.research_only!==true||h.orders_enabled!==false||h.live_trading_enabled!==false||h.demo_trading_enabled!==false||h.promotion_enabled!==false||h.assets.length!==7||h.expanded_observations?.enabled!==false||h.expanded_poll_policy?.enabled!==false)throw Error(\"Runtime safety mismatch\");
                   console.log(\"V251_RUNTIME_SMOKE_OK\");
                 } catch(e){console.error(e);process.exitCode=1;} finally {server.close();}
               });

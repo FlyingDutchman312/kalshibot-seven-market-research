@@ -11,6 +11,12 @@ const {matchedCheckpoints}=require('./matched-checkpoints');
 const {SERIES,discover,kalshi,publicReader,snapshot,forecast,checkpoint,resultOf,settled,score,authorized,account,iso}=require('./lib');
 const zlib=require('node:zlib');
 const store=new Store(),PORT=Number(process.env.PORT||3000),POLL=Math.max(15,Number(process.env.POLL_SECONDS||30))*1000;
+const expandedEnabled=process.env.MC_EXPANDED_OBSERVATIONS_ENABLED==='true';
+const expandedPredictionEnabled=expandedEnabled&&process.env.MC_EXPANDED_PREDICTIONS_ENABLED==='true';
+const adaptiveEnabled=expandedEnabled&&process.env.MC_EXPANDED_ADAPTIVE_POLL_ENABLED==='true';
+const observationBudget=adaptiveEnabled?28:7;
+const researchCollector=require('./research-observation-v253').createCollector({store,enabled:expandedEnabled,predictionEnabled:expandedPredictionEnabled,maxPerMinute:observationBudget});
+const researchPollPolicy=require('./research-poll-policy-v253').createPolicy({enabled:adaptiveEnabled,baseMs:POLL});
 const assets=Object.keys(SERIES),cache=new Map(),errors={};let lastPoll=null,working=false,cycles=0;
 const escapeError=e=>String(e?.message||e).slice(0,300);
 const send=(res,status,data)=>{let body=Buffer.from(JSON.stringify(data));const gzip=body.length>1024 && /(?:^|,|\s)gzip(?:\s|,|$)/i.test(res.req.headers['accept-encoding']||'');if(gzip)body=zlib.gzipSync(body);res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Vary':'Accept-Encoding',...(gzip?{'Content-Encoding':'gzip'}:{})});res.end(body);};
@@ -21,6 +27,7 @@ async function tickSymbol(s){
  const now=new Date().toISOString(),rawSnap=snapshot(m,now);
  const quality=assessQuote(rawSnap,cur,Date.parse(now));
  const snap={...rawSnap,...quality};
+ researchCollector.remember(s,snap);
  const id=`quote:${m.ticker}:${Math.floor(Date.now()/30000)}`;
  await store.put('quote',s,m.ticker,id,snap,now);
  const cp=checkpoint(m);
@@ -49,6 +56,13 @@ async function tickSymbol(s){
        }
      }
    }
+ }
+ // Optional passive work follows the original checkpoint path; no extra market reads.
+ if(process.env.MC_EXPANDED_OBSERVATIONS_ENABLED==='true'){
+   const reader=publicReader.status(),db=store.diagnostics();
+   const dbRecovered=!db?.lastFailure||(Number.isFinite(Date.parse(db?.lastSuccessAt))&&Date.parse(db.lastSuccessAt)>Date.parse(db.lastFailure.at));
+   const healthy=store.remote&&persistenceSnapshot?.ok===true&&!reader.cooldownUntil&&!sweepBusy&&dbRecovered;
+   await researchCollector.capture(s,snap,{healthy});
  }
 }
 const recovery=require('./settlement');
@@ -120,17 +134,43 @@ async function independentDataset(s){
  entry.promise=(async()=>{const {predictions,outcomes,metadata}=await require('./bounded-scorecards').loadScorecard(store,s);const value={...independent.build({symbol:s,series:SERIES[s],predictions,outcomes,now:Date.parse(metadata.cutoff)}),possibly_truncated:metadata.possibly_truncated,read_metadata:metadata};value.adaptive_research=require('./adaptive-research').review(value);const rolling=require('./rolling-calibration').evaluate({symbol:s,predictions,outcomes,now:Date.parse(metadata.cutoff)});value.rolling_calibration={...rolling,checkpoints:rolling.checkpoints.map(({evidence,...summary})=>summary),possibly_truncated:metadata.possibly_truncated};entry.pending=false;entry.at=Date.now();return value;})().catch(e=>{independentCache.delete(s);throw e;});
  independentCache.set(s,entry);return entry.promise;
 }
+const expandedCoverageCache=new Map();
+async function expandedCoverageDataset(s){
+ const old=expandedCoverageCache.get(s);
+ if(old&&(old.pending||Date.now()-old.at<300000))return old.promise;
+ const entry={pending:true,at:0};
+ entry.promise=(async()=>{
+  const now=Date.now(),limit=500;
+  const raw=await store.list('research_observation_v253',s,limit);
+  const records=raw.filter(r=>r.version==='v253-expanded-prediction-v1').map(({id,symbol,ticker,at,...payload})=>({id,kind:'research_observation_v253',symbol,ticker,at,payload}));
+  const coverage=require('./research-expanded-coverage-v253').summarizeCoverage({symbol:s,records,now,complete:false});
+  const outcomes=records.length?await store.list('outcome',s,1000):[];
+  const calibration=require('./research-expanded-calibration-v253').evaluateExpanded({symbol:s,predictions:records,outcomes,now});
+  entry.pending=false;entry.at=Date.now();
+  return {...coverage,generatedAt:new Date(entry.at).toISOString(),readScope:{observationLimit:limit,observationRowsRead:raw.length,outcomeLimit:1000,outcomeRowsRead:outcomes.length,possiblyTruncated:raw.length>=limit||outcomes.length>=1000},calibration:{...calibration,checkpoints:calibration.checkpoints.map(({rows,...summary})=>summary)}};
+ })().catch(e=>{expandedCoverageCache.delete(s);throw e;});
+ expandedCoverageCache.set(s,entry);return entry.promise;
+}
+const registryDashboard=require('./research-registry-dashboard-v253').createLoader();
 const staticRoot=path.join(__dirname,'public');
 const server=http.createServer(async(req,res)=>{
  let u;try{u=new URL(req.url,'http://localhost');}catch{return send(res,400,{error:'Invalid URL'});}
  if(req.method!=='GET')return send(res,405,{error:'Only GET is supported. No order-writing routes exist.'});
  const route=u.pathname;
- if(route==='/api/health'){const persistence=persistenceSnapshot||{ok:false,mode:store.mode};return send(res,200,{status:persistence.ok&&lastPoll?'running':'starting_or_degraded',version:"2.5.2",promotion_enabled:false,public_reads:publicReader.status(),settlement_freshness:freshness,adaptive_recovery:progress.status(freshness),paged_recovery:{enabled:pagedEnabled&&reconcileLegacy,scope:'scan_progress_not_lifetime_coverage',assets:paged.status()},settlement_scheduler:{...sweepStats,pendingSecondReads:secondReads.size,busy:sweepBusy},bandwidth_mode:"low-v1",research_cache_seconds:300,settlement_sweep_seconds:300,research_only:true,live_trading_enabled:false,demo_trading_enabled:false,orders_enabled:false,assets,series:SERIES,persistence,storage_diagnostics:store.diagnostics(),last_poll:lastPoll,cycles,poll_running:working,errors,account_key_configured:!!(process.env.KALSHI_API_KEY_ID&&process.env.KALSHI_PRIVATE_KEY_PEM),viewer_auth_enabled:!!process.env.VIEWER_PASSPHRASE});}
+ if(route==='/api/health'){const persistence=persistenceSnapshot||{ok:false,mode:store.mode};return send(res,200,{status:persistence.ok&&lastPoll?'running':'starting_or_degraded',version:require("./package.json").version,promotion_enabled:false,expanded_observations:researchCollector.status(),expanded_poll_policy:researchPollPolicy.status(),public_reads:publicReader.status(),settlement_freshness:freshness,adaptive_recovery:progress.status(freshness),paged_recovery:{enabled:pagedEnabled&&reconcileLegacy,scope:'scan_progress_not_lifetime_coverage',assets:paged.status()},settlement_scheduler:{...sweepStats,pendingSecondReads:secondReads.size,busy:sweepBusy},bandwidth_mode:"low-v1",research_cache_seconds:300,settlement_sweep_seconds:300,research_only:true,live_trading_enabled:false,demo_trading_enabled:false,orders_enabled:false,assets,series:SERIES,persistence,storage_diagnostics:store.diagnostics(),last_poll:lastPoll,cycles,poll_running:working,errors,account_key_configured:!!(process.env.KALSHI_API_KEY_ID&&process.env.KALSHI_PRIVATE_KEY_PEM),viewer_auth_enabled:!!process.env.VIEWER_PASSPHRASE});}
  if(route==='/api/overview')return send(res,200,{markets:assets.map(miniMarket),as_of:new Date().toISOString(),research_only:true});
  if(route==='/api/market'){const s=(u.searchParams.get('symbol')||'').toUpperCase();return assets.includes(s)?send(res,200,miniMarket(s)):send(res,400,{error:'Unknown symbol'});}
  if(route.startsWith('/api/')){
    const pass=req.headers['x-viewer-passphrase'];if(!authorized(pass,process.env.VIEWER_PASSPHRASE))return send(res,401,{error:'Viewer passphrase required. Set VIEWER_PASSPHRASE on the server and unlock dashboard.'});
    if(route==='/api/account'){try{return send(res,200,await account())}catch(e){return send(res,502,{connected:false,error:escapeError(e),orders_enabled:false});}}
+   if(route==='/api/registry-rankings'){
+     const s=(u.searchParams.get('symbol')||'').toUpperCase();if(!assets.includes(s))return send(res,400,{error:'Unknown symbol'});
+     try{return send(res,200,await registryDashboard(s));}catch(e){return send(res,503,{error:'Verified registry rankings unavailable'});}
+   }
+   if(route==='/api/expanded-coverage'){
+     const s=(u.searchParams.get('symbol')||'').toUpperCase();if(!assets.includes(s))return send(res,400,{error:'Unknown symbol'});
+     try{return send(res,200,await expandedCoverageDataset(s));}catch(e){return send(res,503,{error:'Expanded coverage unavailable'});}
+   }
    if(route==='/api/independent-scorecards'){
      const s=(u.searchParams.get('symbol')||'').toUpperCase();if(!assets.includes(s))return send(res,400,{error:'Unknown symbol'});
      try{return send(res,200,await independentDataset(s));}catch(e){return send(res,503,{error:'Independent scorecard unavailable'});}
@@ -146,5 +186,7 @@ const server=http.createServer(async(req,res)=>{
  const file=route==='/'?'/index.html':route;let normalized;try{normalized=path.resolve(staticRoot,'.'+decodeURIComponent(file))}catch{return send(res,400,{error:'Bad path'})};if(!normalized.startsWith(staticRoot+path.sep))return send(res,403,{error:'Forbidden'});
  fs.readFile(normalized,(err,body)=>{if(err)return send(res,404,{error:'Not found'});const ext=path.extname(normalized);res.writeHead(200,{'Content-Type':ext==='.html'?'text/html; charset=utf-8':ext==='.js'?'text/javascript':'text/css','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});res.end(body);});
 });
-if(require.main===module){server.listen(PORT,'0.0.0.0',()=>console.log(`MISSION_CONTROL_RESEARCH port=${PORT} markets=${assets.join(',')} orders=HARD_DISABLED storage=${store.mode}`));setTimeout(poll,500).unref();setInterval(poll,POLL).unref();setTimeout(()=>settlementSweep().catch(console.error),2000).unref();setInterval(()=>settlementSweep().catch(console.error),300000).unref();}
+function lateResearchWindow(now){return assets.some(s=>{const m=cache.get(s)?.market;const o=Date.parse(m?.open_time),c=Date.parse(m?.close_time);return Number.isFinite(o)&&c-o===900000&&now>=o+600000&&now<c;});}
+async function adaptivePollLoop(){const started=Date.now();await poll();const ended=Date.now();const next=researchPollPolicy.decide({reader:publicReader.status(),storage:store.diagnostics(),settlementBusy:sweepBusy,pendingSecondReads:secondReads.size,pollDurationMs:ended-started,healthy:store.remote&&persistenceSnapshot?.ok===true&&Object.values(errors).every(x=>!x),lateWindow:lateResearchWindow(ended)});setTimeout(adaptivePollLoop,Math.max(1000,next-(ended-started))).unref();}
+if(require.main===module){server.listen(PORT,'0.0.0.0',()=>console.log(`MISSION_CONTROL_RESEARCH port=${PORT} markets=${assets.join(',')} orders=HARD_DISABLED storage=${store.mode}`));if(adaptiveEnabled){setTimeout(adaptivePollLoop,500).unref();}else{setTimeout(poll,500).unref();setInterval(poll,POLL).unref();}setTimeout(()=>settlementSweep().catch(console.error),2000).unref();setInterval(()=>settlementSweep().catch(console.error),300000).unref();}
 module.exports={server,replay,dataset,store};

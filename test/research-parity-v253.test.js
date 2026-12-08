@@ -1,0 +1,10 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {compareLegacy}=require('../research-parity-v253');
+const old=require('../expanded-calibration'),g=require('../research-grid-v253');
+const base={symbol:'BTC',seconds:180,model:'p'};
+const rows=Array.from({length:125},(_,i)=>({symbol:'BTC',seconds:180,ticker:'KXBTC15M-TEST'+i,eligible:true,quality:i%13===0?'FAIL':'PASS',p:i%2?.87:.19,b:i%2?.76:.28,challenger:i%2?.8:.25,priceAware:i%3?.8:null,marketResidual:i%2?.78:.32,regimeAware:i%3?.82:null,yesAsk:[.01,.30,.45,.60,.95][i%5],noAsk:[.05,.35,.50,.75,.95][i%5],y:i%3===0?0:1}));
+test('all six shared models match legacy economics on identical mixed cohorts',()=>{for(const model of g.MODELS){const r=compareLegacy({...base,model,rows});assert.equal(r.compared,1950);assert.equal(r.excluded.ceiling,0);assert.equal(r.sharedEconomicsParity,true,JSON.stringify(r.mismatches.slice(0,3)));assert.equal(r.probabilityGenerationVerified,false);assert.equal(r.legacyMidpointGridIncluded,true);}});
+test('subcent prices are explicitly excluded from a parity claim',()=>{const r=compareLegacy({...base,rows:[{...rows[1],yesAsk:.005}]});assert.equal(r.compared,0);assert.equal(r.excluded.subcent,1950);assert.equal(r.sharedEconomicsParity,false);});
+test('duplicate and nonmatching cohorts fail closed',()=>{assert.throws(()=>compareLegacy({...base,rows:[rows[0],rows[0]]}));assert.throws(()=>compareLegacy({...base,rows:[{...rows[0],symbol:'ETH'}]}));assert.throws(()=>compareLegacy({...base,seconds:30,rows}));});
+test('fee calculation agrees at shared slippage and price boundaries',()=>{for(let cents=1;cents<=99;cents++)for(const slip of old.SLIPPAGE){const a=old.costAt(cents/100,slip),b=g.costAt(cents/100,Math.round(slip*100));if(a===null)assert.equal(b,null);else assert.ok(Math.abs(a-b)<1e-12);}});

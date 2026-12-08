@@ -1,0 +1,159 @@
+{
+  "version": "v253-nine-candidate-selection-v1",
+  "archiveSha256": "4453f524bde28e0d79c7d296e79af5dc3c4c6cf4d0126accec57de20e37eb953",
+  "discoveryCutoff": "2026-12-06T00:30:00.000Z",
+  "modelSha256": "37b8ed8c3c4e1fa151a2ba3296a2dba245f22bec19f53dc168b03da6966e49a3",
+  "codeSha256": "f5b21317a2bfbd5307e12ca41745f16b65b0a215de7f6bb197b5c7a7f08e7da4",
+  "status": "SELECTION_FROZEN_NOT_PREREGISTERED",
+  "researchOnly": true,
+  "ordersEnabled": false,
+  "tradingEnabled": false,
+  "prospectiveActivation": false,
+  "promotionEnabled": false,
+  "candidates": [
+    {
+      "id": "v253:BTC:marketResidual:300:10:85:70:1:1",
+      "candidate": {
+        "symbol": "BTC",
+        "model": "marketResidual",
+        "seconds": 300,
+        "floor": 10,
+        "ceiling": 85,
+        "confidence": 70,
+        "edge": 1,
+        "slippage": 1
+      },
+      "n": 14,
+      "net": 3.07,
+      "discoverySha256": "a92a62fae02d87d3b7a6c76b63710de17cb29003f807c10a90149cc5b891ffe8"
+    },
+    {
+      "id": "v253:BNB:marketResidual:420:10:98:70:0:1",
+      "candidate": {
+        "symbol": "BNB",
+        "model": "marketResidual",
+        "seconds": 420,
+        "floor": 10,
+        "ceiling": 98,
+        "confidence": 70,
+        "edge": 0,
+        "slippage": 1
+      },
+      "n": 25,
+      "net": 2.817,
+      "discoverySha256": "a5f39d9812f63ffa09cc4b269d0886003193adb26dd637a4ff1a59ef13ea53d5"
+    },
+    {
+      "id": "v253:BNB:challenger:540:10:98:85:0:1",
+      "candidate": {
+        "symbol": "BNB",
+        "model": "challenger",
+        "seconds": 540,
+        "floor": 10,
+        "ceiling": 98,
+        "confidence": 85,
+        "edge": 0,
+        "slippage": 1
+      },
+      "n": 10,
+      "net": 0.873,
+      "discoverySha256": "a5f39d9812f63ffa09cc4b269d0886003193adb26dd637a4ff1a59ef13ea53d5"
+    },
+    {
+      "id": "v253:ETH:marketResidual:420:10:98:65:0:1",
+      "candidate": {
+        "symbol": "ETH",
+        "model": "marketResidual",
+        "seconds": 420,
+        "floor": 10,
+        "ceiling": 98,
+        "confidence": 65,
+        "edge": 0,
+        "slippage": 1
+      },
+      "n": 14,
+      "net": 2.415,
+      "discoverySha256": "44dcb568d0ef241bfe407229291c13408d27bdb4815ef8e3cd709acdc0d6f62c"
+    },
+    {
+      "id": "v253:ETH:challenger:180:10:70:55:3:1",
+      "candidate": {
+        "symbol": "ETH",
+        "model": "challenger",
+        "seconds": 180,
+        "floor": 10,
+        "ceiling": 70,
+        "confidence": 55,
+        "edge": 3,
+        "slippage": 1
+      },
+      "n": 6,
+      "net": 1.89,
+      "discoverySha256": "44dcb568d0ef241bfe407229291c13408d27bdb4815ef8e3cd709acdc0d6f62c"
+    },
+    {
+      "id": "v253:SOL:priceAware:180:10:65:65:0:1",
+      "candidate": {
+        "symbol": "SOL",
+        "model": "priceAware",
+        "seconds": 180,
+        "floor": 10,
+        "ceiling": 65,
+        "confidence": 65,
+        "edge": 0,
+        "slippage": 1
+      },
+      "n": 6,
+      "net": 2.12,
+      "discoverySha256": "113564e8374cc9c4432b05217726ae2508761f5f08871f14f90f93f187aa60cb"
+    },
+    {
+      "id": "v253:XRP:challenger:180:10:65:50:3:1",
+      "candidate": {
+        "symbol": "XRP",
+        "model": "challenger",
+        "seconds": 180,
+        "floor": 10,
+        "ceiling": 65,
+        "confidence": 50,
+        "edge": 3,
+        "slippage": 1
+      },
+      "n": 8,
+      "net": 1.32,
+      "discoverySha256": "d4fbbcaf4bd9eaf0c18f05968277d6544f96d2ec153be2ee768c5a0e080f6cd0"
+    },
+    {
+      "id": "v253:GOLD:priceAware:180:10:65:50:1:1",
+      "candidate": {
+        "symbol": "GOLD",
+        "model": "priceAware",
+        "seconds": 180,
+        "floor": 10,
+        "ceiling": 65,
+        "confidence": 50,
+        "edge": 1,
+        "slippage": 1
+      },
+      "n": 12,
+      "net": 3.14,
+      "discoverySha256": "5434fc937d7ca4d47c46e76da579c2ba2193c5b8d1b0f80b34e8af28055e7cba"
+    },
+    {
+      "id": "v253:SILVER:regimeAware:180:10:70:60:0:1",
+      "candidate": {
+        "symbol": "SILVER",
+        "model": "regimeAware",
+        "seconds": 180,
+        "floor": 10,
+        "ceiling": 70,
+        "confidence": 60,
+        "edge": 0,
+        "slippage": 1
+      },
+      "n": 5,
+      "net": 1.73,
+      "discoverySha256": "4edffcda4cfca7d66f62d697095aac2d5c02f5d992006dd9fc6ca3f77c261faf"
+    }
+  ]
+}

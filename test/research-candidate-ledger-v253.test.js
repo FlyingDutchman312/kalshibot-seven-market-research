@@ -1,0 +1,12 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {buildPage,positiveIds,TOTAL}=require('../research-candidate-ledger-v253');
+const {searchShard}=require('../research-search-v253');
+const ctx={symbol:'BTC',seconds:180,model:'p',slippage:0,datasetSha256:'a'.repeat(64),modelSha256:'b'.repeat(64),codeSha256:'c'.repeat(64),discoveryStart:'2026-11-22T00:00:00Z',cutoff:'2026-12-01T00:00:00Z'};
+const rows=Array.from({length:120},(_,i)=>({symbol:'BTC',seconds:180,ticker:'KXBTC15M-'+i,eligible:true,quality:'PASS',p:.9,yesAsk:.04,noAsk:.96,y:i%3?1:0}));
+const page=(offset=0,limit=112)=>searchShard({...ctx,rows,offset,limit});
+test('bitmap preserves every positive candidate and counts all cells',()=>{const p=page(),r=buildPage(ctx,p);assert.deepEqual(positiveIds(r),p.cells.filter(x=>x.n&&x.net>1e-8).map(x=>x.id));assert.equal(r.body.positive+r.body.negative+r.body.flat+r.body.empty,p.examined);assert.ok(r.body.positive>0);assert.equal(r.body.positive100,r.body.positive);assert.equal(r.body.promotionEnabled,false);});
+test('ledger stable across repeated execution and lineage changes',()=>{const p=page(),a=buildPage(ctx,p);assert.deepEqual(a,buildPage(ctx,p));assert.notEqual(a.id,buildPage({...ctx,datasetSha256:'d'.repeat(64)},p).id);assert.throws(()=>buildPage({...ctx,modelSha256:'bad'},p));});
+test('invalid candidate, counts, metrics and page cursor fail closed',()=>{const p=page();for(const patch of [{id:'wrong'},{ordinal:2},{n:-1},{net:Infinity},{meanNet:99}])assert.throws(()=>buildPage(ctx,{...p,cells:[{...p.cells[0],...patch},...p.cells.slice(1)]}));assert.throws(()=>buildPage(ctx,{...p,nextOffset:999}));});
+test('tampered bitmap or safety flags rejected',()=>{const r=buildPage(ctx,page());for(const patch of [{positiveBitmap:'AAAA'},{ordersEnabled:true},{positive:999}])assert.throws(()=>positiveIds({...r,body:{...r.body,...patch}}));});
+test('terminal page and nonzero cursor retain exact candidate identities',()=>{const p=page(TOTAL-5,5),r=buildPage(ctx,p);assert.equal(r.body.nextOffset,null);assert.equal(r.body.count,5);assert.deepEqual(positiveIds(r),p.cells.filter(x=>x.n&&x.net>1e-8).map(x=>x.id));});
