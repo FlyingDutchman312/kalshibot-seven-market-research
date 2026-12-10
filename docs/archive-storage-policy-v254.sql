@@ -41,7 +41,8 @@ returns boolean language sql security definer set search_path=pg_catalog as $$
  )
 $$;
 revoke all on function mc_archive_v254.storage_insert_allowed(text,jsonb),mc_archive_v254.storage_read_allowed(text) from public,anon,authenticated;
-grant usage on schema mc_archive_v254 to authenticated;
+-- Policy expressions reference resolved function identities; do not expose private schema USAGE.
+-- Grant only execution of the two policy predicates, not direct schema access.
 grant execute on function mc_archive_v254.storage_insert_allowed(text,jsonb),mc_archive_v254.storage_read_allowed(text) to authenticated;
 create policy mc_v254_archive_insert on storage.objects for insert to authenticated
  with check (bucket_id='mission-control-research-archive' and name ~ '^v1/[a-f0-9]{64}[.](jsonl[.]gz|manifest[.]json)$' and mc_archive_v254.storage_insert_allowed(name,metadata));
