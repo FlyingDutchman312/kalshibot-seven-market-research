@@ -1,0 +1,21 @@
+name: V2.5.4 archive validation
+on:
+  push:
+    branches: ['research/v2.5.4-intelligent-archive']
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Targeted archive regression
+        run: node --test test/research-archive-plan-v254.test.js test/research-archive-progress-v254.test.js
+      - name: Syntax checks
+        run: npm run check
+      - name: Full regression
+        run: npm test
