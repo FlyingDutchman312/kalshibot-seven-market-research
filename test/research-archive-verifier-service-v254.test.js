@@ -1,0 +1,32 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {createHash}=require('node:crypto');
+const {pack,restore,canonical}=require('../research-archive-v253');
+const {createVerifierService,SQL}=require('../research-archive-verifier-service-v254');
+const hash=x=>createHash('sha256').update(canonical(x)).digest('hex');
+function fixture(empty=false){
+ const lowerMs=Date.parse('2026-12-01T00:00:00Z'),cutoffMs=lowerMs+86400000;
+ const job={symbol:'BTC',lowerMs,cutoffMs,afterId:'',limit:100},jobId=hash(job);
+ const row={id:'quote:KXBTC15M-TEST:1',kind:'quote',symbol:'BTC',ticker:'KXBTC15M-TEST',at:new Date(lowerMs+1000).toISOString(),payload:{p:.5}};
+ const a=pack([row],{cutoff:new Date(cutoffMs).toISOString()});
+ const state={version:2,lowerMs,cutoffMs,nextAsset:0,cursors:{BTC:''},completed:{BTC:false}};
+ const active={fence:7,revision:2,state,job,mode:'NEW'};
+ const page={complete:true,rows:empty?[]:[{record:row,strictSettlementVerified:true,conflictFree:true}]};
+ const calls=[],request={jobId,fence:7,prefix:empty?null:'v1/'+hash(a.manifest),archiveSha256:empty?null:a.manifest.compressedSha256,manifestSha256:empty?null:hash(a.manifest),rows:empty?0:1};
+ const lookup={loadActiveJob:async()=>{calls.push(['lookup']);return active;}};
+ const source={readPage:async()=>{calls.push(['source']);return structuredClone(page);}};
+ const reader={readVerified:async()=>{calls.push(['read']);return {manifest:a.manifest,rows:restore(a.manifest,a.compressed),compressedSha256:a.manifest.compressedSha256,deletionAuthorized:false};}};
+ const client={query:async(sql,args)=>{calls.push(['sql',sql,args]);return {rows:[{value:'a'.repeat(64)}]};}};
+ const opts={lookup,source,reader,client,enabled:true};
+ return {job,row,a,active,page,calls,request,opts,run:(patch={})=>createVerifierService(opts).handle({...request,...patch})};
+}
+test('verifier service disabled by default and requires dependencies',()=>{const f=fixture();assert.throws(()=>createVerifierService({...f.opts,enabled:false}),/disabled/);assert.throws(()=>createVerifierService({...f.opts,client:null}),/incomplete/);});
+test('new approval independently verifies then submits parameterized canonical receipt',async()=>{const f=fixture(),r=await f.run();assert.deepEqual(f.calls.map(x=>x[0]),['lookup','source','source','read','sql']);assert.equal(r.databaseReceiptSha256,'a'.repeat(64));assert.equal(r.independentlyVerified,true);assert.deepEqual(f.calls.at(-1),['sql',SQL.submit,[7,2,f.request.jobId,JSON.stringify(f.active.state),100,1,f.row.id,f.request.archiveSha256,f.request.manifestSha256,hash([f.row])]]);});
+test('recovery uses distinct restricted recovery routine',async()=>{const f=fixture();f.active.mode='RECOVERY';await f.run();assert.deepEqual(f.calls.at(-1),['sql',SQL.recover,[7,2,f.request.jobId,100,1,f.row.id,f.request.archiveSha256,f.request.manifestSha256,hash([f.row])]]);});
+test('malformed verification request fails before lookup',async()=>{for(const patch of [{jobId:'invalid'},{fence:0},{rows:101},{prefix:'bad'},{manifestSha256:null}]){const f=fixture();await assert.rejects(f.run(patch),/Invalid/);assert.deepEqual(f.calls,[]);}});
+test('inactive or tampered canonical lookup rejected',async()=>{for(const patch of [{fence:8},{revision:-1},{mode:'UNKNOWN'},{job:null}]){const f=fixture();Object.assign(f.active,patch);await assert.rejects(f.run(),/Inactive/);assert.equal(f.calls.length,1);}const f=fixture();f.active.job={...f.job,limit:99};await assert.rejects(f.run(),/Inactive/);});
+test('independent manifest mismatch blocks database submission',async()=>{const f=fixture();await assert.rejects(f.run({manifestSha256:'b'.repeat(64),prefix:'v1/'+'b'.repeat(64)}),/manifest mismatch/);assert.ok(!f.calls.some(x=>x[0]==='sql'));});
+test('changed independent source blocks database submission',async()=>{const f=fixture();let n=0;f.opts.source.readPage=async()=>({complete:true,rows:n++?[]:f.page.rows});await assert.rejects(f.run(),/source mismatch/);assert.ok(!f.calls.some(x=>x[0]==='sql'));});
+test('empty page gets independent receipt without storage read',async()=>{const f=fixture(true),r=await f.run();assert.equal(r.rows,0);assert.ok(!f.calls.some(x=>x[0]==='read'));assert.deepEqual(f.calls.at(-1),['sql',SQL.submit,[7,2,f.request.jobId,JSON.stringify(f.active.state),100,0,null,null,null,hash([])]]);});
+test('database refusal or expired lease rejection never returns approval',async()=>{const f=fixture();f.opts.client.query=async()=>({rows:[{value:null}]});await assert.rejects(f.run(),/approval rejected/);});
+test('request row count and payload digest must match independent evidence',async()=>{for(const patch of [{rows:2},{archiveSha256:'b'.repeat(64)}]){const f=fixture();await assert.rejects(f.run(patch),/request evidence mismatch/);assert.ok(!f.calls.some(x=>x[0]==='sql'));}});
