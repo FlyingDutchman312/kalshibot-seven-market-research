@@ -42,6 +42,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f docs/archive-owned-rollover-v254.sql
           psql -v ON_ERROR_STOP=1 -f docs/archive-owned-reporting-v254.sql
           psql -v ON_ERROR_STOP=1 -f docs/archive-supplemental-review-v254.sql
+          psql -v ON_ERROR_STOP=1 -f docs/archive-supplemental-writer-v254.sql
       - name: Verify private schema and reservation behavior
         run: psql -v ON_ERROR_STOP=1 -f test/archive-reservation-v254.sql
       - name: Verify partition transitions
@@ -71,6 +72,8 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f test/archive-owned-reporting-v254.sql
       - name: Verify supplemental review constraints
         run: psql -v ON_ERROR_STOP=1 -f test/archive-supplemental-review-v254.sql
+      - name: Verify owned supplemental writer
+        run: psql -v ON_ERROR_STOP=1 -f test/archive-supplemental-writer-v254.sql
       - name: Verify concurrent lease and storage reservations
         run: bash test/archive-concurrency-v254.sh
       - name: Verify private role isolation
