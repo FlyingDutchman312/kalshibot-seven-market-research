@@ -35,6 +35,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f docs/archive-partition-transitions-v254.sql
           psql -v ON_ERROR_STOP=1 -f docs/archive-verifier-interface-v254.sql
           psql -v ON_ERROR_STOP=1 -f docs/archive-uploader-interface-v254.sql
+          psql -v ON_ERROR_STOP=1 -f docs/archive-canonical-job-v254.sql
       - name: Verify private schema and reservation behavior
         run: psql -v ON_ERROR_STOP=1 -f test/archive-reservation-v254.sql
       - name: Verify partition transitions
@@ -47,6 +48,11 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f test/archive-uploader-interface-v254.sql
       - name: Review dedicated non-login function ownership
         run: psql -v ON_ERROR_STOP=1 -f test/archive-function-owner-v254.sql
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify JavaScript and PostgreSQL canonical job parity
+        run: node test/archive-canonical-job-v254.js
       - name: Verify concurrent lease and storage reservations
         run: bash test/archive-concurrency-v254.sh
       - name: Verify private role isolation
