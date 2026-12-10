@@ -1,0 +1,13 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {planNext,initialState}=require('../research-archive-plan-v254');
+const {ASSETS}=require('../research-grid-v253');
+const now=Date.parse('2026-12-10T12:00:00Z');
+const state=initialState(now);
+const capacity={verified:true,usedBytes:100,reservedBytes:50,limitBytes:1000};
+test('valid bounded plan remains research only',()=>{const p=planNext({state,capacity,now});assert.equal(p.ready,true);assert.equal(p.symbol,'BTC');assert.equal(p.remainingBytes,850);assert.equal(p.deletionAuthorized,false);assert.equal(p.tradingEnabled,false);assert.equal(p.promotionEnabled,false);});
+test('all seven assets can be selected',()=>{ASSETS.forEach((symbol,nextAsset)=>assert.equal(planNext({state:{...state,nextAsset},capacity,now}).symbol,symbol));});
+test('unknown or exhausted capacity blocks work',()=>{assert.equal(planNext({state,now}).reason,'UNKNOWN_CAPACITY');assert.equal(planNext({state,now,capacity:{...capacity,verified:false}}).ready,false);assert.equal(planNext({state,now,capacity:{...capacity,usedBytes:950}}).reason,'CAPACITY_EXHAUSTED');});
+test('invalid cursor, batch and cutoff fail closed',()=>{assert.equal(planNext({state,capacity,now,limit:501}).reason,'INVALID_CONFIG');assert.equal(planNext({state:{...state,cutoffMs:now},capacity,now}).reason,'INVALID_PROGRESS');assert.equal(planNext({state:{...state,cursors:{BTC:'bad'}},capacity,now}).reason,'INVALID_CURSOR');});
+test('planner preserves input progress',()=>{const before=JSON.stringify(state);planNext({state,capacity,now});assert.equal(JSON.stringify(state),before);});
