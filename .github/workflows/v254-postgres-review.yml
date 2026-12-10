@@ -44,6 +44,12 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f docs/archive-supplemental-review-v254.sql
           psql -v ON_ERROR_STOP=1 -f docs/archive-supplemental-writer-v254.sql
           psql -v ON_ERROR_STOP=1 -f docs/archive-owned-object-assertion-v254.sql
+      - name: Install disposable storage RLS fixture and draft policies
+        run: |
+          psql -v ON_ERROR_STOP=1 -f test/archive-storage-policy-fixture-v254.sql
+          psql -v ON_ERROR_STOP=1 -f docs/archive-storage-policy-v254.sql
+      - name: Verify storage authorization and immutable prefix isolation
+        run: psql -v ON_ERROR_STOP=1 -f test/archive-storage-policy-v254.sql
       - name: Verify private schema and reservation behavior
         run: psql -v ON_ERROR_STOP=1 -f test/archive-reservation-v254.sql
       - name: Verify partition transitions
