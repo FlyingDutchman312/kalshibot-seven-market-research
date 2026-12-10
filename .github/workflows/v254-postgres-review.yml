@@ -36,6 +36,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f docs/archive-verifier-interface-v254.sql
           psql -v ON_ERROR_STOP=1 -f docs/archive-uploader-interface-v254.sql
           psql -v ON_ERROR_STOP=1 -f docs/archive-canonical-job-v254.sql
+          psql -v ON_ERROR_STOP=1 -f docs/archive-canonical-boundary-v254.sql
       - name: Verify private schema and reservation behavior
         run: psql -v ON_ERROR_STOP=1 -f test/archive-reservation-v254.sql
       - name: Verify partition transitions
@@ -53,6 +54,8 @@ jobs:
           node-version: '22'
       - name: Verify JavaScript and PostgreSQL canonical job parity
         run: node test/archive-canonical-job-v254.js
+      - name: Verify canonical reservation and verification boundaries
+        run: psql -v ON_ERROR_STOP=1 -f test/archive-canonical-boundary-v254.sql
       - name: Verify concurrent lease and storage reservations
         run: bash test/archive-concurrency-v254.sh
       - name: Verify private role isolation
