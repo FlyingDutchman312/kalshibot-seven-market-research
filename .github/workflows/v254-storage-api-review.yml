@@ -7,6 +7,7 @@ on:
       - 'test/archive-storage-api-v254.js'
       - 'docs/archive-*-v254.sql'
       - 'research-archive-v253.js'
+      - 'research-archive-*gateway*-v254.js'
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,7 +32,7 @@ jobs:
       - name: Install archive draft in local database only
         run: |
           db=postgresql://postgres:postgres@127.0.0.1:54322/postgres
-          for f in reservation reservation-transactions progress-transactions partition-transitions verifier-interface uploader-interface canonical-job canonical-boundary session-ownership interrupted-recovery owned-rollover owned-reporting supplemental-review supplemental-writer owned-object-assertion storage-policy; do
+          for f in reservation reservation-transactions progress-transactions partition-transitions verifier-interface uploader-interface canonical-job canonical-boundary session-ownership interrupted-recovery owned-rollover owned-reporting supplemental-review supplemental-writer owned-object-assertion storage-policy gateway-authorization; do
             psql "$db" -X -v ON_ERROR_STOP=1 -f "docs/archive-$f-v254.sql"
           done
       - name: Provision restricted owner using disposable database administrator
@@ -42,6 +43,7 @@ jobs:
           db_container="${containers[0]}"
           test "$(docker exec -e PGPASSWORD=postgres "$db_container" psql -U supabase_admin -d postgres -XqAt -c "select rolsuper from pg_roles where rolname=current_user")" = t
           docker exec -i -e PGPASSWORD=postgres "$db_container" psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 < docs/archive-storage-owner-v254.sql
+          docker exec -i -e PGPASSWORD=postgres "$db_container" psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 < docs/archive-gateway-storage-policy-v254.sql
           psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f test/archive-storage-owner-v254.sql
       - name: Run authenticated local Storage API acceptance
         env:
