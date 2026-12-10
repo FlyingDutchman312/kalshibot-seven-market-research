@@ -19,7 +19,7 @@ test('expanded coverage endpoint requires viewer authorization and rejects unkno
   assert.equal((await fetch(rankings,{method:'POST',headers})).status,405);
   assert.equal((await fetch(base+'/api/registry-rankings?symbol=DOGE',{headers})).status,400);
   assert.equal((await fetch(rankings,{headers})).status,503);
-  const health=await (await fetch(base+'/api/health')).json();assert.equal(health.version,'2.5.3');assert.equal(health.orders_enabled,false);
+  const health=await (await fetch(base+'/api/health')).json();assert.equal(health.version,require('../package.json').version);assert.equal(health.orders_enabled,false);
   const page=await fetch(base+'/');assert.equal(page.status,200);assert.match(await page.text(),/id="expandedCoverage"/);
   const script=await fetch(base+'/app.js');assert.equal(script.status,200);assert.match(await script.text(),/api\/expanded-coverage/);
  }finally{await new Promise(resolve=>server.close(resolve));store.db?.close();for(const k of keys){if(previous[k]===undefined)delete process.env[k];else process.env[k]=previous[k];}}
