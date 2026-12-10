@@ -45,6 +45,8 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f test/archive-verifier-authority-v254.sql
       - name: Verify restricted uploader and verifier lifecycle
         run: psql -v ON_ERROR_STOP=1 -f test/archive-uploader-interface-v254.sql
+      - name: Review dedicated non-login function ownership
+        run: psql -v ON_ERROR_STOP=1 -f test/archive-function-owner-v254.sql
       - name: Verify concurrent lease and storage reservations
         run: bash test/archive-concurrency-v254.sh
       - name: Verify private role isolation
