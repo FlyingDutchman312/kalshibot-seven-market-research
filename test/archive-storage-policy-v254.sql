@@ -25,7 +25,7 @@ begin
  if f is null or mc_archive_v254.reserve_owned_page(f,0,current_setting('archive_test.job'),100,'v1/'||repeat('c',64),100,20,repeat('b',64),repeat('c',64)) is distinct from true then raise exception 'Fixture reservation failed'; end if;
 end $$;
 reset session authorization;
-do $
+do $$
 begin
  if has_schema_privilege('authenticated','mc_archive_v254','USAGE') or has_schema_privilege('anon','mc_archive_v254','USAGE') then raise exception 'Private archive schema exposed'; end if;
  if has_table_privilege('authenticated','mc_archive_v254.storage_identity','SELECT,INSERT,UPDATE,DELETE') then raise exception 'Identity mapping exposed'; end if;
