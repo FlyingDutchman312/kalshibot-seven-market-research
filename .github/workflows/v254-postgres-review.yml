@@ -43,6 +43,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f docs/archive-owned-reporting-v254.sql
           psql -v ON_ERROR_STOP=1 -f docs/archive-supplemental-review-v254.sql
           psql -v ON_ERROR_STOP=1 -f docs/archive-supplemental-writer-v254.sql
+          psql -v ON_ERROR_STOP=1 -f docs/archive-owned-object-assertion-v254.sql
       - name: Verify private schema and reservation behavior
         run: psql -v ON_ERROR_STOP=1 -f test/archive-reservation-v254.sql
       - name: Verify partition transitions
@@ -74,6 +75,8 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f test/archive-supplemental-review-v254.sql
       - name: Verify owned supplemental writer
         run: psql -v ON_ERROR_STOP=1 -f test/archive-supplemental-writer-v254.sql
+      - name: Verify restricted owned object assertions
+        run: psql -v ON_ERROR_STOP=1 -f test/archive-owned-object-assertion-v254.sql
       - name: Exercise real PostgreSQL archive workflow with distinct login sessions
         run: node test/archive-workflow-postgres-v254.js
       - name: Reset disposable workflow fixture before concurrency tests
