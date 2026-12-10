@@ -1,0 +1,15 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {initialState}=require('../research-archive-plan-v254');
+const {prepare,advance,runOne}=require('../research-archive-progress-v254');
+const now=Date.parse('2026-12-10T12:00:00Z'),capacity={verified:true,usedBytes:100,reservedBytes:0,limitBytes:10000};
+const state=initialState(now);
+const job=prepare({state,capacity,now,limit:2});
+const receipt={jobId:job.jobId,deletionAuthorized:false,sourceComplete:true,protected:0,independentRestore:true,registryConfirmed:true,scanned:2,verifiedRows:2,archiveSha256:'a'.repeat(64),lastId:'quote:KXBTC15M-TEST:2'};
+test('deterministic identity and fair rotation',()=>{assert.equal(prepare({state,capacity,now,limit:2}).jobId,job.jobId);const next=advance({state,job,receipt});assert.equal(next.nextAsset,1);assert.equal(next.cursors.BTC,receipt.lastId);assert.equal(state.cursors.BTC,'');});
+test('stale state cannot advance',()=>assert.throws(()=>advance({state:{...state,nextAsset:1},job,receipt}),/Stale job/));
+test('unverified or protected rows block progress',()=>{for(const patch of [{independentRestore:false},{registryConfirmed:false},{protected:1},{verifiedRows:1},{sourceComplete:false},{deletionAuthorized:true}])assert.throws(()=>advance({state,job,receipt:{...receipt,...patch}}),/Unverified page/);});
+test('partial page completes asset sweep',()=>{const next=advance({state,job,receipt:{...receipt,scanned:1,verifiedRows:1}});assert.equal(next.completed.BTC,true);assert.equal(next.nextAsset,1);});
+test('disabled runner does not access adapter',async()=>{assert.equal((await runOne()).status,'DISABLED');});
+test('runner requires durable adapter',async()=>assert.rejects(runOne({enabled:true}),/Restricted durable adapter/));
+test('exclusive lease wraps verification and CAS',async()=>{const calls=[];const adapter={withExclusiveLease:async fn=>{calls.push('lease');return fn('fence');},load:async l=>{assert.equal(l,'fence');calls.push('load');return state;},archiveAndVerify:async j=>{calls.push('verify');return {...receipt,jobId:j.jobId};},compareAndSwap:async(s,n,l)=>{calls.push('cas');assert.equal(s,job.stateSha);assert.equal(n.nextAsset,1);assert.equal(l,'fence');return true;}};assert.equal((await runOne({adapter,capacity,now,limit:2,enabled:true})).status,'VERIFIED_PROGRESS');assert.deepEqual(calls,['lease','load','verify','cas']);adapter.compareAndSwap=async()=>false;await assert.rejects(runOne({adapter,capacity,now,limit:2,enabled:true}),/CAS rejected/);});
