@@ -58,6 +58,7 @@ function createOwnedBackend({client,source,reporting,enabled=false,leaseSeconds=
    // receipt hash. Only a separately submitted, current owned receipt is usable.
    const d=await scalar(SQL.receipt,[t.lease.fence,t.jobId]);check(t.lease);
    if(!validDigest(d))return false;
+   if(t.storageReceipt?.databaseReceiptSha256!==undefined&&t.storageReceipt.databaseReceiptSha256!==d)return false;
    // No client-supplied next-state write or confirmation capability.
    const ok=await scalar(SQL.consume,[t.lease.fence,t.jobId,d]);snapshot=null;return ok===true;
   }
