@@ -40,7 +40,7 @@ end $$;
 create role archive_owner_verifier_ci nologin noinherit;
 grant usage on schema mc_archive_v254 to archive_owner_verifier_ci;
 grant execute on function mc_archive_v254.submit_verified_page(bigint,bigint,text,jsonb,integer,integer,text,text,text,text) to archive_owner_verifier_ci;
-do $
+do $$
 declare s jsonb; f bigint; u bigint;
 begin
  u:=(floor(extract(epoch from clock_timestamp())/86400)-10)*86400000;
@@ -50,36 +50,36 @@ begin
  update mc_archive_v254.capacity set enabled=true,limit_bytes=1000,verified_at=clock_timestamp();
  perform set_config('archive_test.state',s::text,true);
  perform set_config('archive_test.fence',f::text,true);
-end $;
+end $$;
 set local role archive_operator_ci;
-do $
+do $$
 declare f bigint:=current_setting('archive_test.fence')::bigint;
 begin
  if mc_archive_v254.uploader_reserve(f,repeat('a',64),'v1/'||repeat('c',64),100,20,repeat('b',64),repeat('c',64)) is distinct from true then raise exception 'Restricted owner reservation failed'; end if;
  if mc_archive_v254.uploader_receipt(f,repeat('a',64)) is not null then raise exception 'Premature receipt'; end if;
-end $;
+end $$;
 reset role;
 set local role archive_owner_verifier_ci;
-do $
+do $$
 declare d text;
 begin
  d:=mc_archive_v254.submit_verified_page(current_setting('archive_test.fence')::bigint,0,repeat('a',64),current_setting('archive_test.state')::jsonb,100,1,'quote:KXBTC15M-TEST:1',repeat('b',64),repeat('c',64),repeat('d',64));
  if d is null then raise exception 'Restricted owner verification failed'; end if;
  perform set_config('archive_test.receipt',d,true);
-end $;
+end $$;
 reset role;
 set local role archive_operator_ci;
-do $
+do $$
 declare f bigint:=current_setting('archive_test.fence')::bigint; d text:=current_setting('archive_test.receipt');
 begin
  if mc_archive_v254.uploader_receipt(f,repeat('a',64)) is distinct from d then raise exception 'Restricted owner receipt read failed'; end if;
  if mc_archive_v254.uploader_consume(f,repeat('a',64),d) is distinct from true then raise exception 'Restricted owner consumption failed'; end if;
  if mc_archive_v254.uploader_consume(f,repeat('a',64),d) is distinct from false then raise exception 'Restricted owner replay accepted'; end if;
-end $;
+end $$;
 reset role;
-do $
+do $$
 begin
  if not exists(select 1 from mc_archive_v254.progress where singleton and revision=1 and state->'cursors'->>'BTC'='quote:KXBTC15M-TEST:1') then raise exception 'Restricted owner progress missing'; end if;
-end $;
+end $$;
 rollback;
 \echo 'Restricted function owner permission assertions passed'
