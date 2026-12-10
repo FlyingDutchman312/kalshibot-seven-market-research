@@ -1,0 +1,18 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {ASSETS}=require('../research-grid-v253');
+const {nextPartition,bindReceipt}=require('../research-archive-cycle-v254');
+const DAY=86400000, cutoffMs=Date.parse('2026-12-02T00:00:00Z');
+const state={cutoffMs,completed:Object.fromEntries(ASSETS.map(s=>[s,true]))};
+const now=Date.parse('2026-12-10T00:00:00Z');
+const job={symbol:'BTC',lowerMs:cutoffMs,cutoffMs:cutoffMs+DAY,afterId:'',limit:100};
+const empty={sourceComplete:true,sourceDoubleReadVerified:true,protected:0,deletionAuthorized:false,scanned:0,verifiedRows:0,lastId:null,archiveSha256:null,registryConfirmed:false};
+const full={...empty,scanned:1,verifiedRows:1,lastId:'quote:KXBTC15M-TEST:1',archiveSha256:'a'.repeat(64),registryConfirmed:true,independentRestore:true};
+test('daily rollover opens exactly one disjoint UTC partition',()=>{const p=nextPartition({state,now});assert.equal(p.ready,true);assert.equal(p.state.lowerMs,cutoffMs);assert.equal(p.state.cutoffMs,cutoffMs+DAY);assert.equal(p.state.nextAsset,0);for(const s of ASSETS){assert.equal(p.state.cursors[s],'');assert.equal(p.state.completed[s],false);}assert.equal(p.tradingEnabled,false);});
+test('midnight UTC is the earliest eligible rollover',()=>{assert.equal(nextPartition({state,now:now-1}).reason,'WAIT_FOR_NEXT_PARTITION');assert.equal(nextPartition({state,now}).ready,true);});
+test('incomplete sweep blocks rollover',()=>{for(const s of ASSETS)assert.equal(nextPartition({state:{...state,completed:{...state.completed,[s]:false}},now}).reason,'SWEEP_INCOMPLETE');});
+test('invalid cutoff and clock rejected',()=>{assert.throws(()=>nextPartition({state:{...state,cutoffMs:cutoffMs+1},now}));assert.throws(()=>nextPartition({state,now:NaN}));});
+test('empty page binds explicit absence of an archive',()=>{const r=bindReceipt(job,empty);assert.match(r.receiptSha256,/^[a-f0-9]{64}$/);assert.equal(r.deletionAuthorized,false);for(const patch of [{registryConfirmed:true},{lastId:'wrong'},{archiveSha256:'a'.repeat(64)}])assert.throws(()=>bindReceipt(job,{...empty,...patch}));});
+test('verified archive receipt has deterministic partition-specific digest',()=>{const a=bindReceipt(job,full);assert.equal(a.receiptSha256,bindReceipt(job,{...full}).receiptSha256);assert.notEqual(a.receiptSha256,bindReceipt({...job,limit:101},full).receiptSha256);assert.notEqual(a.receiptSha256,bindReceipt({...job,lowerMs:job.lowerMs-DAY,cutoffMs:job.cutoffMs-DAY},full).receiptSha256);});
+test('incomplete source, protected records or missing restoration rejected',()=>{for(const patch of [{sourceComplete:false},{sourceDoubleReadVerified:false},{protected:1},{deletionAuthorized:true},{verifiedRows:0},{independentRestore:false},{registryConfirmed:false},{archiveSha256:'wrong'},{lastId:'quote:KXETH15M-TEST:1'}])assert.throws(()=>bindReceipt(job,{...full,...patch}));});
+test('cursor cannot move backward and partition cannot span multiple days',()=>{assert.throws(()=>bindReceipt({...job,afterId:full.lastId},full));assert.throws(()=>bindReceipt({...job,lowerMs:job.lowerMs-DAY},full));});
