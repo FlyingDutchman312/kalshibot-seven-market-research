@@ -1,0 +1,21 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {createOwnedReporting,createVerifierLookup,SQL}=require('../research-archive-owned-reporting-v254');
+function fixture(){
+ const calls=[],jobId='a'.repeat(64);
+ const values={state:{revision:0,state:{version:2}},capacity:{verified:true,remainingBytes:680},lookup:{fence:7,mode:'NEW'},authorize:true};
+ const client={query:async(sql,args)=>{const key=Object.keys(SQL).find(k=>SQL[k]===sql);assert.ok(key);calls.push([key,args]);return {rows:[{value:values[key]}]};}};
+ const principalMapping={resolveLogin:async id=>{calls.push(['map',id]);return 'archive_worker_a';}};
+ const reporting=createOwnedReporting({client,enabled:true}),lookup=createVerifierLookup({client,principalMapping,enabled:true});
+ return {calls,jobId,values,client,principalMapping,reporting,lookup};
+}
+test('restricted reporting and verifier lookup disabled by default',()=>{const f=fixture();assert.throws(()=>createOwnedReporting({client:f.client}),/disabled/);assert.throws(()=>createVerifierLookup({client:f.client,principalMapping:f.principalMapping}),/disabled/);assert.throws(()=>createVerifierLookup({client:f.client,enabled:true}),/incomplete/);});
+test('owned state uses only parameterized fence',async()=>{const f=fixture();assert.deepEqual(await f.reporting.loadOwned(7),f.values.state);assert.deepEqual(f.calls,[['state',[7]]]);});
+test('invalid owned state responses fail closed',async()=>{for(const value of [null,{revision:-1,state:{version:2}},{revision:0,state:{version:1}},{revision:'0',state:{version:2}}]){const f=fixture();f.values.state=value;await assert.rejects(f.reporting.loadOwned(7),/unavailable/);}});
+test('verified capacity available and unverified capacity forced to zero',async()=>{const f=fixture();assert.deepEqual(await f.reporting.capacityOwned(7),{verified:true,remainingBytes:680});f.values.capacity={verified:false,remainingBytes:999};assert.deepEqual(await f.reporting.capacityOwned(7),{verified:false,remainingBytes:0});});
+test('malformed capacity cannot authorize spending',async()=>{for(const value of [null,{verified:true,remainingBytes:-1},{verified:true,remainingBytes:1.5},{verified:'true',remainingBytes:10},{verified:true,remainingBytes:Number.MAX_SAFE_INTEGER+1}]){const f=fixture();f.values.capacity=value;await assert.rejects(f.reporting.capacityOwned(7),/unavailable/);}});
+test('lookup passes only canonical job identity and fence',async()=>{const f=fixture();assert.deepEqual(await f.lookup.loadActiveJob({fence:7,jobId:f.jobId}),f.values.lookup);assert.deepEqual(f.calls,[['lookup',[7,f.jobId]]]);f.values.lookup=null;assert.equal(await f.lookup.loadActiveJob({fence:7,jobId:f.jobId}),null);});
+test('authorization resolves trusted principal before parameterized ownership query',async()=>{const f=fixture();assert.equal(await f.lookup.authorize({principalId:'worker-id',fence:7,jobId:f.jobId}),true);assert.deepEqual(f.calls,[['map','worker-id'],['authorize',['archive_worker_a',7,f.jobId]]]);f.values.authorize=false;assert.equal(await f.lookup.authorize({principalId:'worker-id',fence:7,jobId:f.jobId}),false);});
+test('invalid or unmapped login rejected without SQL execution',async()=>{for(const login of [null,'a'.repeat(64),'a;drop table x','UPPER','']){const f=fixture();f.principalMapping.resolveLogin=async()=>login;assert.equal(await f.lookup.authorize({principalId:'worker-id',fence:7,jobId:f.jobId}),false);assert.deepEqual(f.calls,[]);}});
+test('invalid fences and job digests cannot invoke database',async()=>{const f=fixture();await assert.rejects(f.reporting.loadOwned(0),/Invalid/);await assert.rejects(f.reporting.capacityOwned(1.5),/Invalid/);await assert.rejects(f.lookup.loadActiveJob({fence:7,jobId:'invalid'}),/Invalid/);assert.equal(await f.lookup.authorize({principalId:'',fence:7,jobId:f.jobId}),false);assert.deepEqual(f.calls,[]);});
+test('malformed database response rejected rather than interpreted as authorization',async()=>{const f=fixture();f.client.query=async()=>({rows:[]});await assert.rejects(f.reporting.loadOwned(7),/Invalid restricted/);await assert.rejects(f.lookup.authorize({principalId:'worker-id',fence:7,jobId:f.jobId}),/Invalid restricted/);});
