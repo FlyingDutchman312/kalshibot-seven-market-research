@@ -8,6 +8,12 @@ const digest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 function createSeparatedStorage({writer,verificationRequests,enabled=false}={}){
  if(enabled!==true||typeof writer?.putImmutable!=='function'||typeof verificationRequests?.request!=='function')throw Error('Separated storage disabled or incomplete');
  return {
+  async verifyEmpty({jobId,lease}={}){
+   if(!digest(jobId)||!Number.isSafeInteger(lease?.fence)||lease.fence<1)throw Error('Invalid fenced empty job');
+   const receipt=await verificationRequests.request({jobId,fence:lease.fence,prefix:null,archiveSha256:null,manifestSha256:null,rows:0});
+   if(receipt?.jobId!==jobId||receipt?.fence!==lease.fence||receipt?.prefix!==null||receipt?.archiveSha256!==null||receipt?.rows!==0||receipt?.independentlyVerified!==true||!digest(receipt?.databaseReceiptSha256))throw Error('Independent empty approval unavailable');
+   return {prefix:null,rows:0,bytes:0,archiveSha256:null,verified:true,registryConfirmed:false,databaseReceiptSha256:receipt.databaseReceiptSha256,deletionAuthorized:false};
+  },
   async putVerified(archive,{jobId,lease}={}){
    if(!digest(jobId)||!Number.isSafeInteger(lease?.fence)||lease.fence<1)throw Error('Invalid fenced storage job');
    const {manifest,compressed}=archive;
