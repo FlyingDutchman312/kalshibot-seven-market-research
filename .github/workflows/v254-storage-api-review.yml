@@ -1,0 +1,58 @@
+name: V2.5.4 Storage API review
+on:
+  push:
+    branches: ['research/v2.5.4-intelligent-archive']
+    paths:
+      - '.github/workflows/v254-storage-api-review.yml'
+      - 'test/archive-storage-api-v254.js'
+      - 'docs/archive-*-v254.sql'
+      - 'research-archive-v253.js'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  storage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: supabase/setup-cli@v1
+        with:
+          version: '2.81.3'
+      - name: Initialize disposable local stack
+        run: |
+          mkdir -p "$RUNNER_TEMP/archive-local"
+          cd "$RUNNER_TEMP/archive-local"
+          supabase init
+          supabase start -x studio,imgproxy,inbucket,edge-runtime,logflare,vector,supavisor
+      - name: Install archive draft in local database only
+        run: |
+          db=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          for f in reservation reservation-transactions progress-transactions partition-transitions verifier-interface uploader-interface canonical-job canonical-boundary session-ownership interrupted-recovery owned-rollover owned-reporting supplemental-review supplemental-writer owned-object-assertion storage-policy storage-owner; do
+            psql "$db" -X -v ON_ERROR_STOP=1 -f "docs/archive-$f-v254.sql"
+          done
+      - name: Run authenticated local Storage API acceptance
+        env:
+          ARCHIVE_LOCAL_API_TEST: 'true'
+        run: |
+          cd "$RUNNER_TEMP/archive-local"
+          supabase status -o env > "$RUNNER_TEMP/archive-local-env"
+          set -a
+          source "$RUNNER_TEMP/archive-local-env"
+          set +a
+          export LOCAL_ANON_KEY="${ANON_KEY:?Missing local anon key}"
+          export LOCAL_SERVICE_KEY="${SERVICE_ROLE_KEY:?Missing local service key}"
+          echo "::add-mask::$LOCAL_ANON_KEY"
+          echo "::add-mask::$LOCAL_SERVICE_KEY"
+          cd "$GITHUB_WORKSPACE"
+          node test/archive-storage-api-v254.js
+      - name: Stop disposable local stack
+        if: always()
+        run: |
+          if test -d "$RUNNER_TEMP/archive-local/supabase"; then
+            cd "$RUNNER_TEMP/archive-local"
+            supabase stop --no-backup
+          fi
