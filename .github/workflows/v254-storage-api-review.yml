@@ -31,9 +31,18 @@ jobs:
       - name: Install archive draft in local database only
         run: |
           db=postgresql://postgres:postgres@127.0.0.1:54322/postgres
-          for f in reservation reservation-transactions progress-transactions partition-transitions verifier-interface uploader-interface canonical-job canonical-boundary session-ownership interrupted-recovery owned-rollover owned-reporting supplemental-review supplemental-writer owned-object-assertion storage-policy storage-owner; do
+          for f in reservation reservation-transactions progress-transactions partition-transitions verifier-interface uploader-interface canonical-job canonical-boundary session-ownership interrupted-recovery owned-rollover owned-reporting supplemental-review supplemental-writer owned-object-assertion storage-policy; do
             psql "$db" -X -v ON_ERROR_STOP=1 -f "docs/archive-$f-v254.sql"
           done
+      - name: Provision restricted owner using disposable database administrator
+        run: |
+          # Local-only privileged bootstrap; do not treat this as hosted installer validation.
+          mapfile -t containers < <(docker ps --format '{{.Names}}' | grep '^supabase_db_')
+          test "${#containers[@]}" -eq 1
+          db_container="${containers[0]}"
+          test "$(docker exec "$db_container" psql -U supabase_admin -d postgres -XqAt -c "select rolsuper from pg_roles where rolname=current_user")" = t
+          docker exec -i "$db_container" psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 < docs/archive-storage-owner-v254.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f test/archive-storage-owner-v254.sql
       - name: Run authenticated local Storage API acceptance
         env:
           ARCHIVE_LOCAL_API_TEST: 'true'
