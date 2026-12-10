@@ -33,10 +33,13 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f docs/archive-reservation-transactions-v254.sql
           psql -v ON_ERROR_STOP=1 -f docs/archive-progress-transactions-v254.sql
           psql -v ON_ERROR_STOP=1 -f docs/archive-partition-transitions-v254.sql
+          psql -v ON_ERROR_STOP=1 -f docs/archive-verifier-interface-v254.sql
       - name: Verify private schema and reservation behavior
         run: psql -v ON_ERROR_STOP=1 -f test/archive-reservation-v254.sql
       - name: Verify partition transitions
         run: psql -v ON_ERROR_STOP=1 -f test/archive-partition-v254.sql
+      - name: Verify atomic independent receipt submission
+        run: psql -v ON_ERROR_STOP=1 -f test/archive-verifier-interface-v254.sql
       - name: Verify concurrent lease and storage reservations
         run: bash test/archive-concurrency-v254.sh
       - name: Verify private role isolation
