@@ -39,3 +39,5 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f test/archive-partition-v254.sql
       - name: Verify concurrent lease and storage reservations
         run: bash test/archive-concurrency-v254.sh
+      - name: Verify private role isolation
+        run: psql -v ON_ERROR_STOP=1 -f test/archive-verifier-role-review-v254.sql
