@@ -29,7 +29,7 @@ do $$
 begin
  if has_schema_privilege('authenticated','mc_archive_v254','USAGE') or has_schema_privilege('anon','mc_archive_v254','USAGE') then raise exception 'Private archive schema exposed'; end if;
  if has_table_privilege('authenticated','mc_archive_v254.storage_identity','SELECT,INSERT,UPDATE,DELETE') then raise exception 'Identity mapping exposed'; end if;
-end $;
+end $$;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
 do $$
