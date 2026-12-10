@@ -30,6 +30,7 @@ function createOwnedReporting({client,enabled=false}={}){
    if(!fenceOk(fence))throw Error('Invalid owned fence');
    const v=await query(SQL.capacity,[fence]);
    if(!v||typeof v.verified!=='boolean'||!Number.isSafeInteger(v.remainingBytes)||v.remainingBytes<0)throw Error('Owned capacity unavailable');
+   if(v.conservative===true){if(!Number.isSafeInteger(v.objectLimitBytes)||v.objectLimitBytes<1)throw Error('Invalid conservative object bound');return {verified:v.verified,remainingBytes:v.verified?v.remainingBytes:0,conservative:true,objectLimitBytes:v.objectLimitBytes};}
    return {verified:v.verified,remainingBytes:v.verified?v.remainingBytes:0};
   }
  };
