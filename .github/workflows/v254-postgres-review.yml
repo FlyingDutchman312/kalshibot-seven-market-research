@@ -102,3 +102,8 @@ jobs:
           psql -v ON_ERROR_STOP=1 -c 'truncate mc_archive_v254.page_evidence, mc_archive_v254.reservation, mc_archive_v254.progress cascade; update mc_archive_v254.capacity set enabled=false;'
           psql -v ON_ERROR_STOP=1 -f docs/archive-gateway-storage-policy-v254.sql
           psql -v ON_ERROR_STOP=1 -f test/archive-gateway-storage-policy-v254.sql
+      - name: Validate conservative reservation draft in disposable database
+        run: |
+          psql -v ON_ERROR_STOP=1 -c 'truncate mc_archive_v254.page_evidence, mc_archive_v254.reservation, mc_archive_v254.progress cascade; update mc_archive_v254.capacity set enabled=false;'
+          psql -v ON_ERROR_STOP=1 -f docs/archive-conservative-reservation-v254.sql
+          psql -v ON_ERROR_STOP=1 -f test/archive-conservative-reservation-v254.sql
