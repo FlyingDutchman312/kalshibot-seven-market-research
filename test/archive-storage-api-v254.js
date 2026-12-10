@@ -30,8 +30,8 @@ async function main(){
  const row={id:'quote:KXBTC15M-TEST:1',kind:'quote',symbol:'BTC',ticker:'KXBTC15M-TEST',at:new Date(lo+1000).toISOString(),payload:{p:.5}};
  const a=pack([row],{cutoff:new Date(hi).toISOString()}),meta=Buffer.from(canonical(a.manifest)),prefix='v1/'+hash(meta);
  const state={version:2,lowerMs:lo,cutoffMs:hi,nextAsset:0,cursors:Object.fromEntries(assets.map(x=>[x,''])),completed:Object.fromEntries(assets.map(x=>[x,false]))};
- sql("insert into storage.buckets(id,name,public,file_size_limit) values('mission-control-research-archive','mission-control-research-archive',false,10485760); insert into mc_archive_v254.progress(singleton,state,fence,lease_owner,lease_until) values(true,"+lit(JSON.stringify(state))+"::jsonb,1,'fixture_archive_login',clock_timestamp()+interval '5 minutes'); update mc_archive_v254.capacity set enabled=true,limit_bytes=1000000,baseline_bytes=0,verified_at=clock_timestamp(); insert into mc_archive_v254.storage_identity(user_id,purpose,login_name,enabled) values("+lit(uploader.id)+",'UPLOADER','fixture_archive_login',true),("+lit(verifier.id)+",'VERIFIER',null,true);");
- sql("insert into mc_archive_v254.reservation(job_id,prefix,payload_bytes,manifest_bytes,payload_sha256,manifest_sha256,fence) select mc_archive_v254.canonical_job(state,100),"+lit(prefix)+","+a.compressed.length+","+meta.length+","+lit(hash(a.compressed))+","+lit(hash(meta))+",1 from mc_archive_v254.progress");
+ sql("insert into storage.buckets(id,name,public,file_size_limit) values('mission-control-research-archive','mission-control-research-archive',false,65536); insert into mc_archive_v254.progress(singleton,state,fence,lease_owner,lease_until) values(true,"+lit(JSON.stringify(state))+"::jsonb,1,'fixture_archive_login',clock_timestamp()+interval '5 minutes'); update mc_archive_v254.capacity set enabled=true,limit_bytes=131072,baseline_bytes=0,object_limit_bytes=65536,observed_object_limit_bytes=65536,verified_at=clock_timestamp(); insert into mc_archive_v254.storage_identity(user_id,purpose,login_name,enabled) values("+lit(uploader.id)+",'UPLOADER','fixture_archive_login',true),("+lit(verifier.id)+",'VERIFIER',null,true);");
+ assert.equal(sql("select mc_archive_v254.reserve_bytes(1,mc_archive_v254.canonical_job(state,100),"+lit(prefix)+","+a.compressed.length+","+meta.length+","+lit(hash(a.compressed))+","+lit(hash(meta))+") from mc_archive_v254.progress"),'t');
  // The gateway identity table is owned by the disposable bootstrap administrator.
  // Seed only this synthetic identity via the local container, without runtime grants.
  const containers=execFileSync('docker',['ps','--format','{{.Names}}'],{encoding:'utf8',timeout:15000}).trim().split('\n').filter(n=>n.startsWith('supabase_db_'));
@@ -41,6 +41,8 @@ async function main(){
  const jobId=sql("select job_id from mc_archive_v254.reservation");
  const password='fixture-gateway-db-only';
  sql("create role archive_gateway_api_ci login noinherit nosuperuser nocreatedb nocreaterole nobypassrls password "+lit(password)+"; grant usage on schema mc_archive_v254 to archive_gateway_api_ci; grant select on mc_archive_v254.storage_identity,mc_archive_v254.progress,mc_archive_v254.reservation,mc_archive_v254.capacity to archive_gateway_api_ci; grant execute on function mc_archive_v254.gateway_upload_allowed(uuid,bigint,text,text,bigint,text),mc_archive_v254.canonical_job(jsonb,integer) to archive_gateway_api_ci; create policy fixture_api_identity on mc_archive_v254.storage_identity for select to archive_gateway_api_ci using(true); create policy fixture_api_progress on mc_archive_v254.progress for select to archive_gateway_api_ci using(true); create policy fixture_api_reservation on mc_archive_v254.reservation for select to archive_gateway_api_ci using(true); create policy fixture_api_capacity on mc_archive_v254.capacity for select to archive_gateway_api_ci using(true)");
+ // Only the disposable privileged installer may grant access to its read-only predicate.
+ execFileSync('docker',['exec','-i','-e','PGPASSWORD=postgres',containers[0],'psql','-U','supabase_admin','-d','postgres','-XqAt','-v','ON_ERROR_STOP=1'],{input:"grant execute on function mc_archive_v254.conservative_upload_budget_ok() to archive_gateway_api_ci;",encoding:'utf8',timeout:15000});
  const client={query:async(q,args)=>{
   // Fixture-only substitution; actual production adapter must use parameterized SQL.
   const statement=q.replace(/\$(\d+)/g,(_,n)=>lit(args[Number(n)-1]));
@@ -67,6 +69,22 @@ async function main(){
  await assert.rejects(gateway.handle({...request(name,a.compressed),bytes:a.compressed.length+1},{token:uploader.token}),/byte budget mismatch/);
  await assert.rejects(gateway.handle(request(name,Buffer.concat([a.compressed,Buffer.from([0])])),{token:uploader.token}),/reservation denied/);
  assert.equal(sql("select count(*) from storage.objects where bucket_id='mission-control-research-archive'"),'0');
+ // Each invalid snapshot must block both the application gateway and direct
+ // gateway-token Storage requests, before any object has been uploaded.
+ async function blocked(label){
+  await assert.rejects(gateway.handle(request(name,a.compressed),{token:uploader.token}),/reservation denied/,label);
+  await denied(await post(gatewayUser.token,name,a.compressed),label+' direct gateway token');
+  assert.equal(sql("select count(*) from storage.objects where bucket_id='mission-control-research-archive'"),'0');
+ }
+ sql("update mc_archive_v254.capacity set limit_bytes=131071");await blocked('over budget');
+ sql("update mc_archive_v254.capacity set limit_bytes=131072,verified_at=clock_timestamp()-interval '25 hours'");await blocked('stale evidence');
+ sql("update mc_archive_v254.capacity set verified_at=clock_timestamp(),observed_object_limit_bytes=65535");await blocked('mismatched evidence');
+ sql("update mc_archive_v254.capacity set observed_object_limit_bytes=65536; update storage.buckets set file_size_limit=65537 where id='mission-control-research-archive'");await blocked('changed bucket bound');
+ sql("update storage.buckets set file_size_limit=null where id='mission-control-research-archive'");await blocked('missing bucket bound');
+ sql("update storage.buckets set file_size_limit=65536,public=true where id='mission-control-research-archive'");await blocked('public bucket');
+ sql("update storage.buckets set public=false where id='mission-control-research-archive'; update mc_archive_v254.capacity set enabled=false");await blocked('disabled capacity');
+ sql("update mc_archive_v254.capacity set enabled=true");
+ assert.equal(sql("select count(*) from mc_archive_v254.reservation"),'1');
  const p=await gateway.handle(request(name,a.compressed),{token:uploader.token});assert.equal(p.readbackMatched,true);
  const m=await gateway.handle(request(manifest,meta),{token:uploader.token});assert.equal(m.readbackMatched,true);
  const retry=await gateway.handle(request(name,a.compressed),{token:uploader.token});assert.deepEqual(retry,p);
@@ -80,6 +98,7 @@ async function main(){
  if(del.ok)await del.arrayBuffer();else await denied(del,'delete');
  const again=await http(read+name,{token:verifier.token});assert.ok(again.ok,'Unauthorized delete removed object');assert.ok(Buffer.from(await again.arrayBuffer()).equals(a.compressed));
  assert.equal(sql("select count(*) from storage.objects where bucket_id='mission-control-research-archive'"),'2');
+ console.log('Local conservative capacity dual-boundary acceptance passed');
  console.log('Local real gateway Storage API acceptance passed: gateway byte and reservation enforcement, distinct authenticated users, immutable objects, independent lossless restoration');
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1;});
