@@ -48,6 +48,8 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -f test/archive-storage-policy-fixture-v254.sql
           psql -v ON_ERROR_STOP=1 -f docs/archive-storage-policy-v254.sql
+          psql -v ON_ERROR_STOP=1 -f docs/archive-storage-owner-v254.sql
+          psql -v ON_ERROR_STOP=1 -f test/archive-storage-owner-v254.sql
       - name: Verify storage authorization and immutable prefix isolation
         run: psql -v ON_ERROR_STOP=1 -f test/archive-storage-policy-v254.sql
       - name: Verify private schema and reservation behavior
