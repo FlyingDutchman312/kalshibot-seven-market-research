@@ -1,0 +1,36 @@
+name: V2.5.4 PostgreSQL review
+on:
+  push:
+    branches: ['research/v2.5.4-intelligent-archive']
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: archive_test
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PGDATABASE: archive_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare isolated roles
+        run: psql -v ON_ERROR_STOP=1 -c 'create role anon; create role authenticated;'
+      - name: Install draft SQL
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/archive-reservation-v254.sql
+          psql -v ON_ERROR_STOP=1 -f docs/archive-reservation-transactions-v254.sql
+          psql -v ON_ERROR_STOP=1 -f docs/archive-progress-transactions-v254.sql
+      - name: Verify private schema and reservation behavior
+        run: psql -v ON_ERROR_STOP=1 -f test/archive-reservation-v254.sql
