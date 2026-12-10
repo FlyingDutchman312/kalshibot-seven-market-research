@@ -74,6 +74,10 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f test/archive-supplemental-review-v254.sql
       - name: Verify owned supplemental writer
         run: psql -v ON_ERROR_STOP=1 -f test/archive-supplemental-writer-v254.sql
+      - name: Exercise real PostgreSQL archive workflow with distinct login sessions
+        run: node test/archive-workflow-postgres-v254.js
+      - name: Reset disposable workflow fixture before concurrency tests
+        run: psql -v ON_ERROR_STOP=1 -c 'truncate mc_archive_v254.page_evidence, mc_archive_v254.reservation, mc_archive_v254.progress cascade; update mc_archive_v254.capacity set enabled=false;'
       - name: Verify concurrent lease and storage reservations
         run: bash test/archive-concurrency-v254.sh
       - name: Verify private role isolation
