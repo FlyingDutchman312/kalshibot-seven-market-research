@@ -42,6 +42,10 @@ async function tick({adapter,storage,enabled=false,now=Date.now(),limit=100}={})
    stored=await storage.putVerified(archive,{jobId,lease});
    if(stored?.verified!==true||stored.registryConfirmed!==true||stored.deletionAuthorized!==false||stored.rows!==n||stored.archiveSha256!==archive.manifest.compressedSha256)throw Error('Unverified storage receipt');
   }
+  if(!n&&typeof storage.verifyEmpty==='function'){
+   stored=await storage.verifyEmpty({jobId,lease});
+   if(stored?.verified!==true||stored?.registryConfirmed!==false||stored?.deletionAuthorized!==false||stored?.rows!==0||stored?.archiveSha256!==null||!(/^[a-f0-9]{64}$/).test(stored?.databaseReceiptSha256))throw Error('Unverified empty receipt');
+  }
   const receipt=bindReceipt(job,{sourceComplete:true,sourceDoubleReadVerified:true,protected:0,deletionAuthorized:false,scanned:n,verifiedRows:n,lastId:n?last:null,archiveSha256:stored?.archiveSha256??null,registryConfirmed:n>0,independentRestore:n>0});
   const next={...state,cursors:{...state.cursors},completed:{...state.completed}};
   if(n)next.cursors[symbol]=last;
