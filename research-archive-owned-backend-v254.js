@@ -9,7 +9,8 @@ const SQL=Object.freeze({
  acquire:'select mc_archive_v254.acquire_owned_lease($1) as value',
  release:'select mc_archive_v254.release_owned_lease($1) as value',
  receipt:'select mc_archive_v254.read_owned_receipt($1,$2) as value',
- consume:'select mc_archive_v254.consume_owned_page($1,$2,$3) as value'
+ consume:'select mc_archive_v254.consume_owned_page($1,$2,$3) as value',
+ rollover:'select mc_archive_v254.rollover_owned_partition($1,$2) as value'
 });
 function createOwnedBackend({client,source,reporting,enabled=false,leaseSeconds=120,now=Date.now}={}){
  if(enabled!==true)throw Error('Owned archive backend disabled');
@@ -44,8 +45,12 @@ function createOwnedBackend({client,source,reporting,enabled=false,leaseSeconds=
   async commitTransition(t){
    check(t?.lease);
    if(!snapshot||snapshot.stateSha!==t.stateSha)throw Error('Stale owned state');
-   // Rollover requires its own authenticated server interface; fail closed.
-   if(t.kind!=='PAGE')throw Error('Owned rollover not yet authorized');
+   // Server derives the next partition; never write caller-supplied state.
+   if(t.kind==='ROLLOVER'){
+    const ok=await scalar(SQL.rollover,[t.lease.fence,snapshot.revision]);
+    snapshot=null;return ok===true;
+   }
+   if(t.kind!=='PAGE')throw Error('Invalid owned transition kind');
    if(!validDigest(t.jobId)||!validDigest(t.receipt?.receiptSha256)||t.receipt?.deletionAuthorized!==false)throw Error('Invalid page transition');
    const e=t.receipt.evidence;
    if(!e||!e.receipt||hash(e)!==t.receipt.receiptSha256||hash({symbol:e.symbol,lowerMs:e.lowerMs,cutoffMs:e.cutoffMs,afterId:e.afterId,limit:e.limit})!==t.jobId)throw Error('Unbound canonical receipt');
