@@ -40,6 +40,8 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f test/archive-partition-v254.sql
       - name: Verify atomic independent receipt submission
         run: psql -v ON_ERROR_STOP=1 -f test/archive-verifier-interface-v254.sql
+      - name: Verify dedicated verifier authority in fixture roles
+        run: psql -v ON_ERROR_STOP=1 -f test/archive-verifier-authority-v254.sql
       - name: Verify concurrent lease and storage reservations
         run: bash test/archive-concurrency-v254.sh
       - name: Verify private role isolation
