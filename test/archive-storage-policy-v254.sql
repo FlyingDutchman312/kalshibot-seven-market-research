@@ -25,6 +25,11 @@ begin
  if f is null or mc_archive_v254.reserve_owned_page(f,0,current_setting('archive_test.job'),100,'v1/'||repeat('c',64),100,20,repeat('b',64),repeat('c',64)) is distinct from true then raise exception 'Fixture reservation failed'; end if;
 end $$;
 reset session authorization;
+do $
+begin
+ if has_schema_privilege('authenticated','mc_archive_v254','USAGE') or has_schema_privilege('anon','mc_archive_v254','USAGE') then raise exception 'Private archive schema exposed'; end if;
+ if has_table_privilege('authenticated','mc_archive_v254.storage_identity','SELECT,INSERT,UPDATE,DELETE') then raise exception 'Identity mapping exposed'; end if;
+end $;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
 do $$
@@ -73,7 +78,11 @@ select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001'
 do $$
 begin
  if (select count(*) from storage.objects where name like 'v1/%')<>0 then raise exception 'Expired owner read allowed'; end if;
- if mc_archive_v254.storage_insert_allowed('v1/'||repeat('c',64)||'.jsonl.gz','{"size":100}') is distinct from false then raise exception 'Expired upload allowed'; end if;
+ begin
+  insert into storage.objects values('mission-control-research-archive','v1/'||repeat('c',64)||'.jsonl.gz','{"size":100}');
+  raise exception 'Expired upload allowed';
+ exception when insufficient_privilege then null;
+ end;
 end $$;
 reset role;
 rollback;
