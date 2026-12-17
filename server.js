@@ -10,6 +10,7 @@ const shadow=require('./shadow');
 const {matchedCheckpoints}=require('./matched-checkpoints');
 const {SERIES,discover,kalshi,publicReader,snapshot,forecast,checkpoint,resultOf,settled,score,authorized,account,iso}=require('./lib');
 const zlib=require('node:zlib');
+const {rotatingAssets}=require('./latency-scheduling');
 const store=new Store(),PORT=Number(process.env.PORT||3000),POLL=Math.max(15,Number(process.env.POLL_SECONDS||30))*1000;
 const assets=Object.keys(SERIES),cache=new Map(),errors={};let lastPoll=null,working=false,cycles=0;
 const escapeError=e=>String(e?.message||e).slice(0,300);
@@ -85,7 +86,7 @@ async function settlementSweep(){
 }
 
 let persistenceSnapshot=null;
-async function poll(){if(working)return;working=true;try{persistenceSnapshot=await store.health();errors.storage=null;await Promise.all(assets.map(async s=>{try{await tickSymbol(s);}catch(e){errors[s]=escapeError(e);console.warn('POLL_ERROR',s,escapeError(e));}}));lastPoll=new Date().toISOString();cycles++;}catch(e){persistenceSnapshot={ok:false,error:escapeError(e)};errors.storage=escapeError(e);console.error('PERSISTENCE_ERROR',escapeError(e));}finally{working=false;}}
+async function poll(){if(working)return;working=true;try{persistenceSnapshot=await store.health();errors.storage=null;await Promise.all(rotatingAssets(assets,cycles).map(async s=>{try{await tickSymbol(s);}catch(e){errors[s]=escapeError(e);console.warn('POLL_ERROR',s,escapeError(e));}}));lastPoll=new Date().toISOString();cycles++;}catch(e){persistenceSnapshot={ok:false,error:escapeError(e)};errors.storage=escapeError(e);console.error('PERSISTENCE_ERROR',escapeError(e));}finally{working=false;}}
 function rowsSample(rows,limit=100){return rows.slice(0,limit);}
 async function dataset(symbol){const [predictions,outcomes,audits,quotes,paperRows]=await Promise.all([store.list('forward',symbol,1000),store.list('outcome',symbol,1000),store.list('audit',symbol,1600),store.list('quote',symbol,1000),store.list('paper',symbol,2500)]);
  const ps=predictions.filter(p=>p.origin==='live_forward_pre_settlement');const official=outcomes.filter(o=>o.verified);
